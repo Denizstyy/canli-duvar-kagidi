@@ -14,6 +14,7 @@
 - **Sağ tık menüsü:** Boş masaüstüne sağ tıkla, *Arka plan videosu seç…* ile istediğin videoyu seç. Seçim hatırlanır, bir sonraki açılışta da o video oynar. *Animasyona dön* ile geri dönersin.
 - **Masaüstü simgeleri:** `~/Masaüstü` klasöründeki uygulamaları ve dosyaları gerçek simgeleriyle gösterir. Çift tıklayınca açar, klasör değişince kendini yeniler.
 - **Pencerelerin altında durur:** Masaüstü katmanına yerleşir, görev çubuğunda görünmez.
+- **Üst çubuk simgesi:** Sağ üstteki simgelerin yanında (Discord, ağ, ses…) kendi simgesi görünür. Tıklayınca aynı menü açılır: video seç, animasyona dön, kapat. (Ubuntu'da hazır gelir; başka GNOME'larda *AppIndicator* eklentisi gerekir.)
 - **Simgeli kısayol:** Uygulama menüsüne ve masaüstüne bir aç/kapat kısayolu ekler.
 - **Otomatik başlatma:** Oturum açılınca kendiliğinden başlar.
 

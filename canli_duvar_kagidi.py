@@ -42,6 +42,16 @@ try:
 except (ValueError, ImportError):
     DesktopAppInfo = Gio.DesktopAppInfo
 
+# Üst çubuk (sistem tepsisi) simgesi için AppIndicator; yoksa sessizce atlanır
+AppIndicator = None
+for _ad, _surum in (("AyatanaAppIndicator3", "0.1"), ("AppIndicator3", "0.1")):
+    try:
+        gi.require_version(_ad, _surum)
+        AppIndicator = getattr(__import__("gi.repository", fromlist=[_ad]), _ad)
+        break
+    except (ValueError, ImportError):
+        continue
+
 UYGULAMA_ADI = "canli-duvar-kagidi"
 KURULUM_DIZINI = os.path.expanduser(f"~/.local/share/{UYGULAMA_ADI}")
 AUTOSTART = os.path.expanduser(f"~/.config/autostart/{UYGULAMA_ADI}.desktop")
@@ -348,6 +358,7 @@ class Masaustu(Gtk.Window):
 
         self.fps = fps
         self.arkaplan = None
+        self.gosterge = None
         self.arkaplani_degistir(video, kaydet=False)
 
         # Boş masaüstüne sağ tık -> menü (simgeler kendi tıklamalarını tüketir)
@@ -370,6 +381,8 @@ class Masaustu(Gtk.Window):
         self.izleyici = Gio.File.new_for_path(self.dizin).monitor_directory(
             Gio.FileMonitorFlags.WATCH_MOVES, None)
         self.izleyici.connect("changed", lambda *_: self._yenile_planla())
+
+        self._gosterge_kur()
 
         self.connect("destroy", self._kapat)
         self._son = GLib.get_monotonic_time()
@@ -396,6 +409,7 @@ class Masaustu(Gtk.Window):
         self._oynat(oynatilacak)
         if kaydet:
             ayarlari_yaz(video=video)
+        self._gosterge_guncelle()
 
     def _oynat(self, yol):
         if isinstance(self.arkaplan, VideoArkaPlan):
@@ -439,6 +453,15 @@ class Masaustu(Gtk.Window):
         return False
 
     def _menu_ac(self, olay=None):
+        menu = self._menu_olustur()
+        menu.attach_to_widget(self, None)
+        if olay is not None:
+            menu.popup_at_pointer(olay)
+        else:
+            menu.popup_at_widget(self, Gdk.Gravity.CENTER, Gdk.Gravity.CENTER, None)
+        self._menu = menu  # çöp toplayıcı silmesin
+
+    def _menu_olustur(self):
         menu = Gtk.Menu()
         video_var = isinstance(self.arkaplan, VideoArkaPlan)
 
@@ -463,12 +486,28 @@ class Masaustu(Gtk.Window):
         menu.append(Gtk.SeparatorMenuItem())
         oge("⏻  Canlı duvar kağıdını kapat", self.destroy)
         menu.show_all()
-        menu.attach_to_widget(self, None)
-        if olay is not None:
-            menu.popup_at_pointer(olay)
-        else:
-            menu.popup_at_widget(self, Gdk.Gravity.CENTER, Gdk.Gravity.CENTER, None)
-        self._menu = menu  # çöp toplayıcı silmesin
+        return menu
+
+    # -- üst çubuk simgesi --
+    def _gosterge_kur(self):
+        if AppIndicator is None:
+            print("Üst çubuk simgesi için şu paketi kurun: gir1.2-ayatanaappindicator3-0.1",
+                  file=sys.stderr)
+            return
+        simge = os.path.join(ONBELLEK_DIZINI, "panel-simgesi.svg")
+        _yaz(simge, PANEL_SIMGE_SVG)
+        g = AppIndicator.Indicator.new(UYGULAMA_ADI, simge,
+                                       AppIndicator.IndicatorCategory.APPLICATION_STATUS)
+        g.set_title("Canlı Duvar Kağıdı")
+        g.set_status(AppIndicator.IndicatorStatus.ACTIVE)
+        self.gosterge = g
+        self._gosterge_guncelle()
+
+    def _gosterge_guncelle(self):
+        if self.gosterge is not None:
+            # Menü, o anki duruma (video / animasyon) göre yeniden kurulur
+            self._gosterge_menu = self._menu_olustur()
+            self.gosterge.set_menu(self._gosterge_menu)
 
     def _video_sec(self):
         dlg = Gtk.FileChooserDialog(title="Arka plan videosu seç", action=Gtk.FileChooserAction.OPEN)
@@ -625,6 +664,17 @@ SIMGE_SVG = """<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 256 256">
 """
 
 
+# Üst çubukta diğer simgelerle uyumlu, tek renk (beyaz) küçük simge
+PANEL_SIMGE_SVG = """<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 16 16">
+  <g fill="#ffffff">
+    <path d="M2 2.5h12a1 1 0 0 1 1 1v7.5a1 1 0 0 1-1 1H2a1 1 0 0 1-1-1V3.5a1 1 0 0 1 1-1zm.5 1.5v6.5h11V4z"/>
+    <path d="M6.5 5.2v4.1l3.6-2.05z"/>
+    <rect x="5" y="13" width="6" height="1.5" rx=".75"/>
+  </g>
+</svg>
+"""
+
+
 def _yaz(yol, icerik, calistirilabilir=False):
     os.makedirs(os.path.dirname(yol), exist_ok=True)
     with open(yol, "w") as f:
@@ -728,7 +778,7 @@ def main():
         gi.require_version("GLibUnix", "2.0")
         from gi.repository import GLibUnix
         sinyal_ekle = GLibUnix.signal_add
-    except (ValueError, ImportError):
+    except (ValueError, ImportError, AttributeError):
         sinyal_ekle = GLib.unix_signal_add
     for sinyal in (signal.SIGTERM, signal.SIGINT):
         sinyal_ekle(GLib.PRIORITY_DEFAULT, sinyal, lambda: pencere.destroy() or False)
