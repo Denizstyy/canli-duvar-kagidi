@@ -49,6 +49,37 @@ AYAR_DOSYASI = os.path.expanduser(f"~/.config/{UYGULAMA_ADI}/ayarlar.json")
 VIDEO_UZANTILARI = ("*.mp4", "*.webm", "*.mkv", "*.mov", "*.avi", "*.m4v", "*.ogv", "*.gif")
 
 
+ONBELLEK_DIZINI = os.path.expanduser(f"~/.cache/{UYGULAMA_ADI}")
+
+
+def video_boyutu(yol):
+    """(genişlik, yükseklik) ya da bilinmiyorsa None."""
+    Gst.init(None)
+    try:
+        boru = Gst.parse_launch(f'uridecodebin uri="{Gio.File.new_for_path(yol).get_uri()}" '
+                                '! appsink name=s caps=video/x-raw(ANY)')
+    except GLib.Error:
+        return None
+    try:
+        boru.set_state(Gst.State.PAUSED)
+        if boru.get_state(5 * Gst.SECOND)[0] != Gst.StateChangeReturn.SUCCESS:
+            return None
+        ornek = boru.get_by_name("s").emit("pull-preroll")
+        if not ornek:
+            return None
+        yapi = ornek.get_caps().get_structure(0)
+        return yapi.get_value("width"), yapi.get_value("height")
+    finally:
+        boru.set_state(Gst.State.NULL)
+
+
+def onbellek_yolu(yol, genislik):
+    """Büyük videonun ekran boyutuna küçültülmüş kopyasının yolu (dosya adı kaynağa göre değişir)."""
+    st = os.stat(yol)
+    ad = os.path.splitext(os.path.basename(yol))[0]
+    return os.path.join(ONBELLEK_DIZINI, f"{ad}-{st.st_size}-{int(st.st_mtime)}-{genislik}.mp4")
+
+
 def ayarlari_oku():
     try:
         with open(AYAR_DOSYASI) as f:
@@ -347,15 +378,59 @@ class Masaustu(Gtk.Window):
 
     # -- arka plan --
     def arkaplani_degistir(self, video, kaydet=True):
-        if isinstance(self.arkaplan, VideoArkaPlan):
-            self.arkaplan.durdur()
         if video and not os.path.isfile(video):
             print("Video bulunamadı, animasyona dönülüyor:", video, file=sys.stderr)
             video = None
-        self.arkaplan = VideoArkaPlan(video, self.w, self.h, self.fps) if video \
-            else AnimasyonArkaPlan()
+        self.video_kaynak = video
+        oynatilacak = video
+        if video:
+            # 4K gibi ekrandan büyük videoları her karede küçültmek işlemciyi yorar;
+            # ekran boyutunda bir kopya varsa onu oynat, yoksa arka planda hazırla.
+            kopya = onbellek_yolu(video, self.w)
+            if os.path.isfile(kopya):
+                oynatilacak = kopya
+            else:
+                boyut = video_boyutu(video)
+                if boyut and boyut[0] > self.w * 1.2:
+                    self._kucult(video, kopya)
+        self._oynat(oynatilacak)
         if kaydet:
             ayarlari_yaz(video=video)
+
+    def _oynat(self, yol):
+        if isinstance(self.arkaplan, VideoArkaPlan):
+            self.arkaplan.durdur()
+        self.arkaplan = VideoArkaPlan(yol, self.w, self.h, self.fps) if yol \
+            else AnimasyonArkaPlan()
+
+    def _kucult(self, kaynak, hedef):
+        os.makedirs(ONBELLEK_DIZINI, exist_ok=True)
+        gecici = hedef + ".yarim"
+        komut = ["nice", "-n", "15", "gst-launch-1.0", "-q",
+                 "filesrc", f"location={kaynak}", "!", "decodebin", "!", "queue", "!",
+                 "videoconvert", "!", "videoscale", "!",
+                 f"video/x-raw,width={self.w},pixel-aspect-ratio=1/1", "!",
+                 "x264enc", "speed-preset=fast", "bitrate=12000", "key-int-max=60", "!",
+                 "video/x-h264,profile=high", "!", "mp4mux", "!", f"filesink", f"location={gecici}"]
+        try:
+            pid, *_ = GLib.spawn_async(komut, flags=GLib.SpawnFlags.SEARCH_PATH |
+                                       GLib.SpawnFlags.DO_NOT_REAP_CHILD |
+                                       GLib.SpawnFlags.STDOUT_TO_DEV_NULL)
+        except GLib.Error as e:
+            print("Video küçültülemedi:", e.message, file=sys.stderr)
+            return
+        print("Video ekran boyutuna küçültülüyor (bir kez):", os.path.basename(kaynak))
+
+        def bitti(pid_, durum):
+            GLib.spawn_close_pid(pid_)
+            if durum == 0 and os.path.getsize(gecici) > 0:
+                os.replace(gecici, hedef)
+                if self.video_kaynak == kaynak:
+                    self._oynat(hedef)
+            elif os.path.exists(gecici):
+                os.remove(gecici)
+
+        GLib.child_watch_add(GLib.PRIORITY_DEFAULT, pid, bitti)
 
     def _masaustu_tik(self, _w, olay):
         if olay.type == Gdk.EventType.BUTTON_PRESS and olay.button == 3:
@@ -374,7 +449,7 @@ class Masaustu(Gtk.Window):
             menu.append(m)
 
         if video_var:
-            baslik = Gtk.MenuItem(label="Oynayan: " + os.path.basename(self.arkaplan.yol))
+            baslik = Gtk.MenuItem(label="Oynayan: " + os.path.basename(self.video_kaynak or self.arkaplan.yol))
             baslik.set_sensitive(False)
             menu.append(baslik)
             menu.append(Gtk.SeparatorMenuItem())
@@ -413,8 +488,8 @@ class Masaustu(Gtk.Window):
         tumu.add_pattern("*")
         dlg.add_filter(tumu)
         baslangic = GLib.get_user_special_dir(GLib.UserDirectory.DIRECTORY_VIDEOS)
-        if isinstance(self.arkaplan, VideoArkaPlan):
-            baslangic = os.path.dirname(self.arkaplan.yol)
+        if self.video_kaynak:
+            baslangic = os.path.dirname(self.video_kaynak)
         if baslangic and os.path.isdir(baslangic):
             dlg.set_current_folder(baslangic)
 

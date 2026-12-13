@@ -10,7 +10,7 @@
 
 ## Özellikler
 
-- **Hareketli arka plan:** Kendi animasyonunu çizer (akan renkli bulutlar ve parçacıklar) ya da seçtiğin videoyu sessiz ve döngüde oynatır. Video, oranı bozulmadan ekranı dolduracak şekilde ölçeklenir.
+- **Hareketli arka plan:** Kendi animasyonunu çizer (akan renkli bulutlar ve parçacıklar) ya da seçtiğin videoyu sessiz ve döngüde oynatır. Video, oranı bozulmadan ekranı dolduracak şekilde ölçeklenir. 4K gibi ekrandan büyük videoların ekran boyutunda bir kopyası ilk seçimde bir kez hazırlanır (`~/.cache/canli-duvar-kagidi`), böylece işlemci daha az yorulur.
 - **Sağ tık menüsü:** Boş masaüstüne sağ tıkla, *Arka plan videosu seç…* ile istediğin videoyu seç. Seçim hatırlanır, bir sonraki açılışta da o video oynar. *Animasyona dön* ile geri dönersin.
 - **Masaüstü simgeleri:** `~/Masaüstü` klasöründeki uygulamaları ve dosyaları gerçek simgeleriyle gösterir. Çift tıklayınca açar, klasör değişince kendini yeniler.
 - **Pencerelerin altında durur:** Masaüstü katmanına yerleşir, görev çubuğunda görünmez.
