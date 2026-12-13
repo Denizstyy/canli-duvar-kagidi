@@ -4,6 +4,12 @@
 
 <p align="center">GNOME masaüstü için hareketli duvar kağıdı. Masaüstündeki uygulamaların da üstünde görünür.</p>
 
+<p align="center">
+  <a href="https://github.com/Denizstyy/canli-duvar-kagidi/releases/latest"><img alt="Son sürüm" src="https://img.shields.io/github/v/release/Denizstyy/canli-duvar-kagidi?label=s%C3%BCr%C3%BCm&color=f25a8c"></a>
+  <a href="CHANGELOG.md"><img alt="Yenilikler" src="https://img.shields.io/badge/yenilikler-CHANGELOG-5a73f2"></a>
+  <a href="https://canli-duvar-kagidi.vercel.app"><img alt="Website" src="https://img.shields.io/badge/website-vercel-40d9bf"></a>
+</p>
+
 ![Ekran görüntüsü](site/ekran-goruntusu.jpg)
 
 🎬 **Demo video:** [canli-duvar-kagidi.vercel.app/#demo](https://canli-duvar-kagidi.vercel.app/#demo) · [demo.mp4](site/demo.mp4)
@@ -17,6 +23,11 @@
 - **Üst çubuk simgesi:** Sağ üstteki simgelerin yanında (Discord, ağ, ses…) kendi simgesi görünür. Tıklayınca aynı menü açılır: video seç, animasyona dön, kapat. (Ubuntu'da hazır gelir; başka GNOME'larda *AppIndicator* eklentisi gerekir.)
 - **Simgeli kısayol:** Uygulama menüsüne ve masaüstüne bir aç/kapat kısayolu ekler.
 - **Otomatik başlatma:** Oturum açılınca kendiliğinden başlar.
+- **Otomatik güncelleme:** Açılışta ve 6 saatte bir yeni sürüm olup olmadığına bakar. Varsa indirir, kendini yeniden başlatır ve yenilikleri bildirimle gösterir. Menüdeki *Otomatik güncelle* kutusuyla kapatılabilir.
+
+## Yenilikler
+
+Her sürüm [CHANGELOG.md](CHANGELOG.md) dosyasında, [GitHub Sürümler](https://github.com/Denizstyy/canli-duvar-kagidi/releases) sayfasında ve [websitede](https://canli-duvar-kagidi.vercel.app/#yenilikler) duyurulur.
 
 ## Kurulum
 
@@ -50,6 +61,8 @@ python3 canli_duvar_kagidi.py --kur
 | `--kur [video]` | Simge, kısayol ve otomatik başlatmayı kurar |
 | `--kaldir` | Otomatik başlatmayı kaldırır |
 | `--animasyon` | Kayıtlı videoyu unutur, animasyonla başlar |
+| `--guncelle` | Yeni sürüm varsa indirir, kurar ve yeniden başlatır |
+| `--surum` | Kurulu sürümü gösterir |
 
 ## Gereksinimler
 

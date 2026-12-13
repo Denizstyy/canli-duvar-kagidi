@@ -1,0 +1,48 @@
+# main'e yeni bir sürüm (SURUM değişikliği) geldiğinde GitHub'da sürüm yayınlar.
+# Notlar CHANGELOG.md'deki ilgili bölümden alınır.
+name: Sürümü duyur
+
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  duyur:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Program, günlük ve site aynı sürümde mi?
+        run: python3 araclar/yenilikleri_yay.py --denetle
+
+      - name: Sürümü yayınla
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          SURUM=$(sed -n 's/^SURUM = "\([0-9.]*\)"/\1/p' canli_duvar_kagidi.py)
+          if gh release view "v$SURUM" >/dev/null 2>&1; then
+            echo "v$SURUM zaten yayınlanmış."; exit 0
+          fi
+          awk -v s="$SURUM" '
+            $0 ~ "^## \\[" s "\\]" {al=1; next}
+            /^## / {al=0}
+            al' CHANGELOG.md > notlar.md
+          cat >> notlar.md <<NOT
+
+          ---
+          **Güncelleme:** Kurulu program bu sürümü kendiliğinden indirir. Hemen almak için menüden *Güncellemeleri denetle*'ye tıklayın ya da:
+          \`\`\`bash
+          python3 ~/.local/share/canli-duvar-kagidi/canli_duvar_kagidi.py --guncelle
+          \`\`\`
+          **İlk kurulum:**
+          \`\`\`bash
+          curl -fsSL https://raw.githubusercontent.com/${{ github.repository }}/main/kur.sh | bash
+          \`\`\`
+          🌐 https://canli-duvar-kagidi.vercel.app/#yenilikler
+          NOT
+          sed -i 's/^          //' notlar.md
+          gh release create "v$SURUM" --target "$GITHUB_SHA" --title "v$SURUM" --notes-file notlar.md --latest

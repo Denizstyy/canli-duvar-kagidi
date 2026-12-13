@@ -99,6 +99,26 @@
     background: rgba(255,200,90,.08); font-size: 15px; }
   .uyari code { font-family: var(--mono); }
 
+  .rozet { display: inline-flex; align-items: center; gap: 8px; margin-bottom: 22px; padding: 6px 14px 6px 6px;
+    border: 1px solid var(--line); border-radius: 999px; background: var(--panel); color: var(--muted);
+    text-decoration: none; font-size: 14px; }
+  .rozet:hover { color: var(--text); }
+  .rozet-surum { background: linear-gradient(135deg, var(--pink), var(--blue)); color: #fff; font-weight: 700;
+    border-radius: 999px; padding: 3px 10px; font-size: 13px; }
+  .ust-cubuk .tepsi { display: inline-flex; align-items: center; gap: 10px; }
+  .ust-cubuk .tepsi svg { width: 14px; height: 14px; }
+  .surumler { display: grid; gap: 16px; }
+  .surum { background: var(--panel); border: 1px solid var(--line); border-radius: 16px; padding: 20px 24px; }
+  .surum.son { border-color: rgba(242,90,140,.5); box-shadow: 0 0 0 1px rgba(242,90,140,.15), 0 20px 50px -30px var(--pink); }
+  .surum header { padding: 0; text-align: left; display: flex; align-items: baseline; gap: 12px; flex-wrap: wrap; }
+  .surum header a { color: var(--text); text-decoration: none; font-size: 20px; }
+  .surum time { color: var(--muted); font-size: 14px; }
+  .yeni-etiket { font-size: 12px; font-weight: 700; color: var(--teal); text-transform: uppercase; letter-spacing: .06em; }
+  .surum ul { margin: 12px 0 0; padding-left: 20px; color: var(--muted); }
+  .surum li { margin: 6px 0; }
+  .surum strong { color: var(--text); }
+  .surum code { font-family: var(--mono); color: #ffd1e1; font-size: 14px; }
+
   footer { padding: 90px 0 50px; text-align: center; color: var(--muted); font-size: 14px; }
   @media (max-width: 640px) { nav .bag { display: none; } .simge { width: 64px; font-size: 10px; }
     .simge .k, .simge img { width: 34px; height: 34px; font-size: 18px; } }
@@ -116,11 +136,13 @@
       <a href="#ozellikler">Özellikler</a>
       <a href="#kurulum">Kurulum</a>
       <a href="#kullanim">Kullanım</a>
+      <a href="#yenilikler">Yenilikler</a>
       <a href="https://github.com/Denizstyy/canli-duvar-kagidi">GitHub</a>
     </div>
   </nav>
 
   <header>
+    <a class="rozet" href="#yenilikler"><span class="rozet-surum">v1.2.0</span>Yenilikleri gör →</a>
     <h1>Masaüstün artık<br><span>canlı.</span></h1>
     <p class="alt">GNOME için hareketli duvar kağıdı. Kendi animasyonunu çizer ya da videonu oynatır, masaüstündeki uygulamaların da üstünde durur.</p>
     <div class="dugmeler">
@@ -129,7 +151,7 @@
     </div>
 
     <div class="onizleme" aria-label="Masaüstü önizlemesi">
-      <div class="ust-cubuk"><span>Etkinlikler</span><span id="saat">12:00</span><span>⏻</span></div>
+      <div class="ust-cubuk"><span>Etkinlikler</span><span id="saat">12:00</span><span class="tepsi"><svg viewBox="0 0 16 16" fill="#fff" aria-label="Canlı Duvar Kağıdı simgesi"><path d="M2 2.5h12a1 1 0 0 1 1 1v7.5a1 1 0 0 1-1 1H2a1 1 0 0 1-1-1V3.5a1 1 0 0 1 1-1zm.5 1.5v6.5h11V4z"/><path d="M6.5 5.2v4.1l3.6-2.05z"/><rect x="5" y="13" width="6" height="1.5" rx=".75"/></svg>⏻</span></div>
       <div class="ekran">
         <canvas id="mini"></canvas>
         <div class="simgeler">
@@ -169,6 +191,8 @@
       <div class="kart"><div class="ik">🪟</div><h3>Pencerelerin altında</h3><p>Masaüstü katmanına yerleşir, görev çubuğunda yer kaplamaz. Wayland ve X11'de çalışır.</p></div>
       <div class="kart"><div class="ik">⏯️</div><h3>Tek tıkla aç/kapat</h3><p>Uygulama menüsüne ve masaüstüne simgeli bir kısayol ekler. Tıkla açılsın, tekrar tıkla kapansın.</p></div>
       <div class="kart"><div class="ik">🚀</div><h3>Otomatik başlatma</h3><p>Oturum açtığında kendiliğinden başlar. İstemezsen tek komutla kaldırırsın.</p></div>
+      <div class="kart"><div class="ik">📌</div><h3>Üst çubukta simge</h3><p>Sağ üstte, diğer uygulamaların yanında durur. Tıkla, menü açılsın: video seç, animasyona dön, kapat.</p></div>
+      <div class="kart"><div class="ik">⬆️</div><h3>Otomatik güncelleme</h3><p>Yeni sürüm çıkınca kendiliğinden iner, yeniden başlar ve yenilikleri bildirimle söyler. İstersen menüden kapatırsın.</p></div>
       <div class="kart"><div class="ik">🔄</div><h3>Kendini yeniler</h3><p>Masaüstüne bir şey ekleyip sildiğinde simgeler anında güncellenir.</p></div>
     </div>
   </section>
@@ -197,10 +221,46 @@
       <tr><td><code>--kur [video]</code></td><td>Simge, kısayol ve otomatik başlatmayı kurar</td></tr>
       <tr><td><code>--kaldir</code></td><td>Otomatik başlatmayı kaldırır</td></tr>
       <tr><td><code>--animasyon</code></td><td>Kayıtlı videoyu unutur, animasyonla başlar</td></tr>
-      <tr><td><em>Sağ tık</em></td><td>Video seç, animasyona dön, masaüstü klasörünü aç, kapat</td></tr>
+      <tr><td><code>--guncelle</code></td><td>Yeni sürüm varsa indirir, kurar ve yeniden başlatır</td></tr>
+      <tr><td><code>--surum</code></td><td>Kurulu sürümü gösterir</td></tr>
+      <tr><td><em>Sağ tık / üst çubuk simgesi</em></td><td>Video seç, animasyona dön, masaüstü klasörünü aç, güncellemeleri denetle, kapat</td></tr>
     </table>
     <div class="uyari">⚠️ Ubuntu'nun kendi masaüstü simgeleri eklentisi de açıksa simgeler iki kat görünebilir. Kapatmak için:
       <code>gnome-extensions disable ding@rastersoft.com</code></div>
+  </section>
+
+  <section id="yenilikler">
+    <h2>Yenilikler</h2>
+    <p class="bolum-alt">Her sürüm burada, <a href="https://github.com/Denizstyy/canli-duvar-kagidi/releases" style="color:var(--text)">GitHub Sürümler</a> sayfasında ve programın kendi bildiriminde duyurulur. Kurulu program yeni sürümü kendiliğinden alır.</p>
+    <div class="surumler">
+    <!-- YENILIKLER:BASLA -->
+    <article class="surum son">
+      <header><a href="https://github.com/Denizstyy/canli-duvar-kagidi/releases/tag/v1.2.0"><b>v1.2.0</b></a><time>13 Aralık 2026</time><span class="yeni-etiket">En yeni</span></header>
+      <ul>
+        <li><strong>Otomatik güncelleme:</strong> Program açılışta ve 6 saatte bir yeni sürüm olup olmadığına bakar. Varsa indirir, kendini yeniden başlatır ve yenilikleri bildirimle gösterir.</li>
+        <li><strong>Güncellemeleri denetle:</strong> Menüden elle denetleme. <em>Otomatik güncelle</em> kutusuyla kapatılabilir.</li>
+        <li><strong>Sürüm bilgisi:</strong> Menünün altında kullanılan sürüm yazar; <code>--surum</code> ve <code>--guncelle</code> komutları eklendi.</li>
+      </ul>
+    </article>
+    <article class="surum">
+      <header><a href="https://github.com/Denizstyy/canli-duvar-kagidi/releases/tag/v1.1.0"><b>v1.1.0</b></a><time>13 Aralık 2026</time></header>
+      <ul>
+        <li><strong>Üst çubuk simgesi:</strong> Sağ üstteki simgelerin yanında programın kendi simgesi görünür. Tıklayınca menü açılır: video seç, animasyona dön, kapat.</li>
+        <li>Eski GLib sürümlerinde açılışta çıkan bir hata düzeltildi.</li>
+      </ul>
+    </article>
+    <article class="surum">
+      <header><a href="https://github.com/Denizstyy/canli-duvar-kagidi/releases/tag/v1.0.0"><b>v1.0.0</b></a><time>12 Aralık 2026</time></header>
+      <ul>
+        <li>Animasyonlu arka plan (renkli bulutlar ve parçacıklar) ya da döngüde video.</li>
+        <li>Masaüstü klasöründeki dosyalar gerçek simgeleriyle görünür; çift tıklayınca açılır.</li>
+        <li>Boş masaüstüne sağ tıklayınca menü: video seç, animasyona dön, ayarlar, kapat.</li>
+        <li>Büyük (4K) videolar bir kez ekran boyutuna küçültülür; işlemci yükü düşer.</li>
+        <li>Simgeli aç/kapat kısayolu, uygulama menüsü kaydı ve oturum açılışında otomatik başlatma.</li>
+      </ul>
+    </article>
+    <!-- YENILIKLER:BITIR -->
+    </div>
   </section>
 
   <footer>

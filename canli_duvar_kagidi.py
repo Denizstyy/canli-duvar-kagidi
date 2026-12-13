@@ -13,7 +13,9 @@ Kullanım:
     python3 canli_duvar_kagidi.py --fps 24 ...    # kare hızı (varsayılan 30)
     python3 canli_duvar_kagidi.py --kur [video]   # oturum açılışında otomatik başlat
     python3 canli_duvar_kagidi.py --kaldir        # otomatik başlatmayı kaldır
+    python3 canli_duvar_kagidi.py --guncelle      # yeni sürüm varsa indir
 """
+SURUM = "1.2.0"
 import os
 import sys
 
@@ -28,6 +30,9 @@ import signal
 import subprocess
 import argparse
 import json
+import re
+import threading
+import urllib.request
 
 import gi
 gi.require_version("Gtk", "3.0")
@@ -60,6 +65,79 @@ VIDEO_UZANTILARI = ("*.mp4", "*.webm", "*.mkv", "*.mov", "*.avi", "*.m4v", "*.og
 
 
 ONBELLEK_DIZINI = os.path.expanduser(f"~/.cache/{UYGULAMA_ADI}")
+
+DEPO = "Denizstyy/canli-duvar-kagidi"
+GUNCELLEME_URL = f"https://raw.githubusercontent.com/{DEPO}/main/canli_duvar_kagidi.py"
+DEGISIKLIK_URL = f"https://raw.githubusercontent.com/{DEPO}/main/CHANGELOG.md"
+SURUMLER_SAYFASI = f"https://github.com/{DEPO}/releases"
+GUNCELLEME_ARALIGI = 6 * 60 * 60  # saniye
+
+
+# --------------------------------------------------------------------------- #
+#  Otomatik güncelleme
+# --------------------------------------------------------------------------- #
+def surum_demeti(metin):
+    return tuple(int(x) for x in re.findall(r"\d+", metin)[:3])
+
+
+def _indir(url):
+    istek = urllib.request.Request(url, headers={"User-Agent": f"{UYGULAMA_ADI}/{SURUM}",
+                                                 "Cache-Control": "no-cache"})
+    with urllib.request.urlopen(istek, timeout=20) as yanit:
+        return yanit.read().decode("utf-8")
+
+
+def degisiklik_ozeti(surum):
+    """CHANGELOG.md içinden verilen sürümün maddelerini döndürür."""
+    try:
+        metin = _indir(DEGISIKLIK_URL)
+    except Exception:
+        return ""
+    m = re.search(r"^## \[?v?" + re.escape(surum) + r"\b.*?\n(.*?)(?=^## |\Z)", metin, re.M | re.S)
+    if not m:
+        return ""
+    satirlar = [s.strip()[2:] for s in m.group(1).splitlines() if s.strip().startswith(("- ", "* "))]
+    return "\n".join("• " + re.sub(r"[*`]", "", s) for s in satirlar[:5])
+
+
+def guncellemeyi_denetle():
+    """(yeni_surum, kaynak) ya da (None, None). Ağ hatasında istisna fırlatır."""
+    kaynak = _indir(GUNCELLEME_URL)
+    m = re.search(r'^SURUM = "([0-9.]+)"', kaynak, re.M)
+    if not m or surum_demeti(m.group(1)) <= surum_demeti(SURUM):
+        return None, None
+    compile(kaynak, "canli_duvar_kagidi.py", "exec")  # bozuk dosyayı asla kurma
+    return m.group(1), kaynak
+
+
+def kurulu_kopya_mi():
+    """Yalnızca --kur ile kurulan kopya kendini günceller (git klonuna dokunulmaz)."""
+    return os.path.dirname(os.path.realpath(__file__)) == os.path.realpath(KURULUM_DIZINI)
+
+
+def yeniden_baslatma_argumanlari():
+    tek_seferlik = {"--ac-kapa", "--kapat", "--animasyon", "--guncelle", "--kur", "--kaldir"}
+    return [a for a in sys.argv[1:] if a not in tek_seferlik]
+
+
+def guncellemeyi_kur(kaynak):
+    """Çalışan dosyanın yerine yenisini koyar. Yazılan yolu döndürür."""
+    hedef = os.path.realpath(__file__)
+    gecici = hedef + ".yeni"
+    with open(gecici, "w") as f:
+        f.write(kaynak)
+    os.chmod(gecici, 0o755)
+    os.replace(gecici, hedef)
+    return hedef
+
+
+def bildir(baslik, govde=""):
+    simge = os.path.expanduser(f"~/.local/share/icons/hicolor/256x256/apps/{UYGULAMA_ADI}.png")
+    try:
+        subprocess.Popen(["notify-send", "-a", "Canlı Duvar Kağıdı", "-i", simge, baslik, govde],
+                         stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+    except OSError:
+        print(baslik, govde, sep="\n")
 
 
 def video_boyutu(yol):
@@ -359,6 +437,7 @@ class Masaustu(Gtk.Window):
         self.fps = fps
         self.arkaplan = None
         self.gosterge = None
+        self._guncelleniyor = False
         self.arkaplani_degistir(video, kaydet=False)
 
         # Boş masaüstüne sağ tık -> menü (simgeler kendi tıklamalarını tüketir)
@@ -383,6 +462,9 @@ class Masaustu(Gtk.Window):
         self.izleyici.connect("changed", lambda *_: self._yenile_planla())
 
         self._gosterge_kur()
+        if ayarlari_oku().get("otomatik_guncelleme", True):
+            GLib.timeout_add_seconds(45, lambda: self._oto_guncelle() and False)
+        GLib.timeout_add_seconds(GUNCELLEME_ARALIGI, self._oto_guncelle)
 
         self.connect("destroy", self._kapat)
         self._son = GLib.get_monotonic_time()
@@ -484,9 +566,70 @@ class Masaustu(Gtk.Window):
         oge("🖼️  Ubuntu arka plan ayarları", lambda: subprocess.Popen(
             ["gnome-control-center", "background"], start_new_session=True))
         menu.append(Gtk.SeparatorMenuItem())
+        oge("🔄  Güncellemeleri denetle", lambda: self.guncelle(sessiz=False), not self._guncelleniyor)
+        oto = Gtk.CheckMenuItem(label="Otomatik güncelle")
+        oto.set_active(ayarlari_oku().get("otomatik_guncelleme", True))
+        oto.connect("toggled", lambda m: ayarlari_yaz(otomatik_guncelleme=m.get_active()))
+        menu.append(oto)
+        menu.append(Gtk.SeparatorMenuItem())
         oge("⏻  Canlı duvar kağıdını kapat", self.destroy)
+        surum = Gtk.MenuItem(label=f"Sürüm {SURUM}")
+        surum.set_sensitive(False)
+        menu.append(surum)
         menu.show_all()
         return menu
+
+    # -- güncelleme --
+    def _oto_guncelle(self):
+        if ayarlari_oku().get("otomatik_guncelleme", True):
+            self.guncelle(sessiz=True)
+        return True  # 6 saatte bir tekrar
+
+    def guncelle(self, sessiz=True):
+        if self._guncelleniyor:
+            return
+        self._guncelleniyor = True
+        self._gosterge_guncelle()
+
+        def is_parcacigi():
+            try:
+                yeni, kaynak = guncellemeyi_denetle()
+                ozet = degisiklik_ozeti(yeni) if yeni else ""
+                GLib.idle_add(self._guncelleme_sonucu, yeni, kaynak, ozet, None, sessiz,
+                              priority=GLib.PRIORITY_DEFAULT)
+            except Exception as hata:  # ağ yok vb.
+                GLib.idle_add(self._guncelleme_sonucu, None, None, "", hata, sessiz,
+                              priority=GLib.PRIORITY_DEFAULT)
+
+        threading.Thread(target=is_parcacigi, daemon=True).start()
+
+    def _guncelleme_sonucu(self, yeni, kaynak, ozet, hata, sessiz):
+        self._guncelleniyor = False
+        self._gosterge_guncelle()
+        if hata is not None:
+            if not sessiz:
+                bildir("Güncelleme denetlenemedi", str(hata))
+            return False
+        if not yeni:
+            if not sessiz:
+                bildir("Canlı Duvar Kağıdı güncel", f"Sürüm {SURUM} kullanıyorsunuz.")
+            return False
+        if not kurulu_kopya_mi():
+            bildir(f"Yeni sürüm var: {yeni}", "Bu kopya kurulu değil; güncellemek için "
+                   "depo klasöründe 'git pull' çalıştırın.\n" + SURUMLER_SAYFASI)
+            return False
+        try:
+            hedef = guncellemeyi_kur(kaynak)
+        except OSError as hata:
+            bildir("Güncelleme kurulamadı", str(hata))
+            return False
+        bildir(f"Canlı Duvar Kağıdı {yeni} sürümüne güncellendi",
+               (ozet + "\n\n" if ozet else "") + SURUMLER_SAYFASI)
+        # Yeni sürümle, aynı ayarlarla yeniden başla
+        if isinstance(self.arkaplan, VideoArkaPlan):
+            self.arkaplan.durdur()
+        os.execv(sys.executable, [sys.executable, hedef] + yeniden_baslatma_argumanlari())
+        return False
 
     # -- üst çubuk simgesi --
     def _gosterge_kur(self):
@@ -751,7 +894,30 @@ def main():
     p.add_argument("--kapat", action="store_true", help="Çalışan duvar kağıdını kapat")
     p.add_argument("--animasyon", action="store_true",
                    help="Kayıtlı videoyu unut, animasyonla başla")
+    p.add_argument("--guncelle", action="store_true", help="Yeni sürüm varsa indirip kur")
+    p.add_argument("--surum", action="version", version=f"Canlı Duvar Kağıdı {SURUM}")
     a = p.parse_args()
+
+    if a.guncelle:
+        yeni, kaynak = guncellemeyi_denetle()
+        if not yeni:
+            print(f"Güncel: {SURUM}")
+            return
+        if not kurulu_kopya_mi():
+            print(f"Yeni sürüm var: {yeni}. Bu kopya kurulu değil, 'git pull' ile güncelleyin.")
+            return
+        print(f"{SURUM} → {yeni}:", guncellemeyi_kur(kaynak))
+        print(degisiklik_ozeti(yeni))
+        eski = calisan_pid()
+        if eski and eski != os.getpid():
+            os.kill(eski, signal.SIGTERM)
+            for _ in range(50):  # eskisi kapanana kadar bekle
+                if not os.path.exists(f"/proc/{eski}"):
+                    break
+                GLib.usleep(100000)
+            subprocess.Popen([sys.executable, os.path.realpath(__file__)], start_new_session=True,
+                             stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+        return
 
     if a.video and not os.path.isfile(a.video):
         p.error(f"video bulunamadı: {a.video}")
@@ -766,7 +932,7 @@ def main():
             return
         if a.kapat:
             return
-    elif calisan_pid():
+    elif calisan_pid() not in (None, os.getpid()):  # güncellemeden sonra kendimiz olabiliriz
         print("Zaten çalışıyor.")
         return
 
