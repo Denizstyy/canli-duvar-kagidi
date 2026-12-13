@@ -10,7 +10,8 @@
 
 ## Özellikler
 
-- **Hareketli arka plan:** Kendi animasyonunu çizer (akan renkli bulutlar ve parçacıklar) ya da verdiğin videoyu sessiz ve döngüde oynatır.
+- **Hareketli arka plan:** Kendi animasyonunu çizer (akan renkli bulutlar ve parçacıklar) ya da seçtiğin videoyu sessiz ve döngüde oynatır. Video, oranı bozulmadan ekranı dolduracak şekilde ölçeklenir.
+- **Sağ tık menüsü:** Boş masaüstüne sağ tıkla, *Arka plan videosu seç…* ile istediğin videoyu seç. Seçim hatırlanır, bir sonraki açılışta da o video oynar. *Animasyona dön* ile geri dönersin.
 - **Masaüstü simgeleri:** `~/Masaüstü` klasöründeki uygulamaları ve dosyaları gerçek simgeleriyle gösterir. Çift tıklayınca açar, klasör değişince kendini yeniler.
 - **Pencerelerin altında durur:** Masaüstü katmanına yerleşir, görev çubuğunda görünmez.
 - **Simgeli kısayol:** Uygulama menüsüne ve masaüstüne bir aç/kapat kısayolu ekler.
@@ -47,6 +48,7 @@ python3 canli_duvar_kagidi.py --kur
 | `--kapat` | Çalışan duvar kağıdını kapatır |
 | `--kur [video]` | Simge, kısayol ve otomatik başlatmayı kurar |
 | `--kaldir` | Otomatik başlatmayı kaldırır |
+| `--animasyon` | Kayıtlı videoyu unutur, animasyonla başlar |
 
 ## Gereksinimler
 

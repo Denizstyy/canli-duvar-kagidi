@@ -3,6 +3,7 @@
 Canlı Duvar Kağıdı — GNOME (Wayland/X11) için hareketli masaüstü arka planı.
 
 * Video verilirse videoyu döngüde oynatır, verilmezse kendi animasyonunu çizer.
+* Masaüstüne sağ tıklayınca açılan menüden video seçilebilir; seçim hatırlanır.
 * Masaüstü klasöründeki (~/Masaüstü) uygulama ve dosyaları simge olarak gösterir;
   çift tıklayınca açar. Klasör değişince simgeler kendiliğinden yenilenir.
 
@@ -26,6 +27,7 @@ import shutil
 import signal
 import subprocess
 import argparse
+import json
 
 import gi
 gi.require_version("Gtk", "3.0")
@@ -43,6 +45,24 @@ except (ValueError, ImportError):
 UYGULAMA_ADI = "canli-duvar-kagidi"
 KURULUM_DIZINI = os.path.expanduser(f"~/.local/share/{UYGULAMA_ADI}")
 AUTOSTART = os.path.expanduser(f"~/.config/autostart/{UYGULAMA_ADI}.desktop")
+AYAR_DOSYASI = os.path.expanduser(f"~/.config/{UYGULAMA_ADI}/ayarlar.json")
+VIDEO_UZANTILARI = ("*.mp4", "*.webm", "*.mkv", "*.mov", "*.avi", "*.m4v", "*.ogv", "*.gif")
+
+
+def ayarlari_oku():
+    try:
+        with open(AYAR_DOSYASI) as f:
+            return json.load(f)
+    except (OSError, ValueError):
+        return {}
+
+
+def ayarlari_yaz(**degerler):
+    ayar = ayarlari_oku()
+    ayar.update(degerler)
+    os.makedirs(os.path.dirname(AYAR_DOSYASI), exist_ok=True)
+    with open(AYAR_DOSYASI, "w") as f:
+        json.dump(ayar, f, ensure_ascii=False, indent=2)
 
 SIMGE_BOYUTU = 64
 HUCRE_G, HUCRE_Y = 110, 112
@@ -115,10 +135,14 @@ class VideoArkaPlan:
         uri = Gio.File.new_for_path(os.path.abspath(yol)).get_uri()
         self.w, self.h = w, h
         self.kare = None
+        self.kare_g = self.kare_y = 0
+        # Yalnızca genişliği sabitliyoruz; yükseklik videonun oranından gelir,
+        # çizerken ekranı dolduracak şekilde büyütüp ortalıyoruz.
         self.pipeline = Gst.parse_launch(
-            f'uridecodebin uri="{uri}" name=d ! videoconvert ! videoscale add-borders=false ! '
-            f'videorate ! video/x-raw,format=BGRx,width={w},height={h},framerate={fps}/1 ! '
+            f'uridecodebin uri="{uri}" name=d ! videoconvert ! videoscale ! videorate ! '
+            f'video/x-raw,format=BGRx,width={w},pixel-aspect-ratio=1/1,framerate={fps}/1 ! '
             'appsink name=s emit-signals=true max-buffers=2 drop=true sync=true')
+        self.yol = yol
         sink = self.pipeline.get_by_name("s")
         sink.connect("new-sample", self._yeni_kare)
         bus = self.pipeline.get_bus()
@@ -134,6 +158,8 @@ class VideoArkaPlan:
 
     def _yeni_kare(self, sink):
         sample = sink.emit("pull-sample")
+        yapi = sample.get_caps().get_structure(0)
+        self.kare_g, self.kare_y = yapi.get_value("width"), yapi.get_value("height")
         buf = sample.get_buffer()
         ok, info = buf.map(Gst.MapFlags.READ)
         if ok:
@@ -149,11 +175,19 @@ class VideoArkaPlan:
             cr.set_source_rgb(0, 0, 0)
             cr.paint()
             return
-        stride = cairo.ImageSurface.format_stride_for_width(cairo.FORMAT_RGB24, self.w)
-        yuzey = cairo.ImageSurface.create_for_data(self.kare, cairo.FORMAT_RGB24,
-                                                   self.w, self.h, stride)
+        kg, ky = self.kare_g, self.kare_y
+        stride = cairo.ImageSurface.format_stride_for_width(cairo.FORMAT_RGB24, kg)
+        if len(self.kare) < stride * ky:
+            return
+        yuzey = cairo.ImageSurface.create_for_data(self.kare, cairo.FORMAT_RGB24, kg, ky, stride)
+        olcek = max(w / kg, h / ky)
+        cr.save()
+        cr.translate((w - kg * olcek) / 2, (h - ky * olcek) / 2)
+        cr.scale(olcek, olcek)
         cr.set_source_surface(yuzey, 0, 0)
+        cr.get_source().set_filter(cairo.FILTER_GOOD)
         cr.paint()
+        cr.restore()
 
     def durdur(self):
         self.pipeline.set_state(Gst.State.NULL)
@@ -281,7 +315,13 @@ class Masaustu(Gtk.Window):
         Gtk.StyleContext.add_provider_for_screen(ekran, saglayici,
                                                  Gtk.STYLE_PROVIDER_PRIORITY_APPLICATION)
 
-        self.arkaplan = VideoArkaPlan(video, self.w, self.h, fps) if video else AnimasyonArkaPlan()
+        self.fps = fps
+        self.arkaplan = None
+        self.arkaplani_degistir(video, kaydet=False)
+
+        # Boş masaüstüne sağ tık -> menü (simgeler kendi tıklamalarını tüketir)
+        self.add_events(Gdk.EventMask.BUTTON_PRESS_MASK)
+        self.connect("button-press-event", self._masaustu_tik)
 
         overlay = Gtk.Overlay()
         self.alan = Gtk.DrawingArea()
@@ -304,6 +344,89 @@ class Masaustu(Gtk.Window):
         self._son = GLib.get_monotonic_time()
         if zamanlayici:
             GLib.timeout_add(max(1, int(1000 / fps)), self._tik)
+
+    # -- arka plan --
+    def arkaplani_degistir(self, video, kaydet=True):
+        if isinstance(self.arkaplan, VideoArkaPlan):
+            self.arkaplan.durdur()
+        if video and not os.path.isfile(video):
+            print("Video bulunamadı, animasyona dönülüyor:", video, file=sys.stderr)
+            video = None
+        self.arkaplan = VideoArkaPlan(video, self.w, self.h, self.fps) if video \
+            else AnimasyonArkaPlan()
+        if kaydet:
+            ayarlari_yaz(video=video)
+
+    def _masaustu_tik(self, _w, olay):
+        if olay.type == Gdk.EventType.BUTTON_PRESS and olay.button == 3:
+            self._menu_ac(olay)
+            return True
+        return False
+
+    def _menu_ac(self, olay=None):
+        menu = Gtk.Menu()
+        video_var = isinstance(self.arkaplan, VideoArkaPlan)
+
+        def oge(etiket, islev, etkin=True):
+            m = Gtk.MenuItem(label=etiket)
+            m.set_sensitive(etkin)
+            m.connect("activate", lambda *_: islev())
+            menu.append(m)
+
+        if video_var:
+            baslik = Gtk.MenuItem(label="Oynayan: " + os.path.basename(self.arkaplan.yol))
+            baslik.set_sensitive(False)
+            menu.append(baslik)
+            menu.append(Gtk.SeparatorMenuItem())
+        oge("🎬  Arka plan videosu seç…", self._video_sec)
+        oge("🌌  Animasyona dön", lambda: self.arkaplani_degistir(None), video_var)
+        menu.append(Gtk.SeparatorMenuItem())
+        oge("📁  Masaüstü klasörünü aç", lambda: Gio.AppInfo.launch_default_for_uri(
+            Gio.File.new_for_path(self.dizin).get_uri(), None))
+        oge("🖼️  Ubuntu arka plan ayarları", lambda: subprocess.Popen(
+            ["gnome-control-center", "background"], start_new_session=True))
+        menu.append(Gtk.SeparatorMenuItem())
+        oge("⏻  Canlı duvar kağıdını kapat", self.destroy)
+        menu.show_all()
+        menu.attach_to_widget(self, None)
+        if olay is not None:
+            menu.popup_at_pointer(olay)
+        else:
+            menu.popup_at_widget(self, Gdk.Gravity.CENTER, Gdk.Gravity.CENTER, None)
+        self._menu = menu  # çöp toplayıcı silmesin
+
+    def _video_sec(self):
+        dlg = Gtk.FileChooserDialog(title="Arka plan videosu seç", action=Gtk.FileChooserAction.OPEN)
+        dlg.add_buttons("İptal", Gtk.ResponseType.CANCEL, "Seç", Gtk.ResponseType.ACCEPT)
+        dlg.set_default_response(Gtk.ResponseType.ACCEPT)
+        dlg.set_keep_above(True)
+        dlg.set_position(Gtk.WindowPosition.CENTER)
+        filtre = Gtk.FileFilter()
+        filtre.set_name("Videolar")
+        filtre.add_mime_type("video/*")
+        for u in VIDEO_UZANTILARI:
+            filtre.add_pattern(u)
+            filtre.add_pattern(u.upper())
+        dlg.add_filter(filtre)
+        tumu = Gtk.FileFilter()
+        tumu.set_name("Tüm dosyalar")
+        tumu.add_pattern("*")
+        dlg.add_filter(tumu)
+        baslangic = GLib.get_user_special_dir(GLib.UserDirectory.DIRECTORY_VIDEOS)
+        if isinstance(self.arkaplan, VideoArkaPlan):
+            baslangic = os.path.dirname(self.arkaplan.yol)
+        if baslangic and os.path.isdir(baslangic):
+            dlg.set_current_folder(baslangic)
+
+        def cevap(d, yanit):
+            yol = d.get_filename() if yanit == Gtk.ResponseType.ACCEPT else None
+            d.destroy()
+            if yol:
+                self.arkaplani_degistir(yol)
+
+        dlg.connect("response", cevap)
+        dlg.show()
+        dlg.present()
 
     def _calisma_alani_guncelle(self):
         """Dock ve üst çubuğun kapladığı yeri hesaba kat (simgeler altında kalmasın)."""
@@ -445,7 +568,8 @@ def kur(video, fps):
         vhedef = os.path.join(KURULUM_DIZINI, "arkaplan" + os.path.splitext(video)[1])
         if os.path.abspath(video) != vhedef:
             shutil.copy2(video, vhedef)
-        arg += f' "{vhedef}"'
+        # Komut satırına yazmıyoruz; menüden yapılan seçim her açılışta geçerli kalsın
+        ayarlari_yaz(video=vhedef)
 
     # Simge (svg + 256px png), diğer özel kısayollarla aynı yerde
     simgeler = os.path.expanduser("~/.local/share/icons/hicolor")
@@ -500,10 +624,14 @@ def main():
     p.add_argument("--kaldir", action="store_true", help="Otomatik başlatmayı kaldır")
     p.add_argument("--ac-kapa", action="store_true", help="Çalışıyorsa kapat, değilse aç")
     p.add_argument("--kapat", action="store_true", help="Çalışan duvar kağıdını kapat")
+    p.add_argument("--animasyon", action="store_true",
+                   help="Kayıtlı videoyu unut, animasyonla başla")
     a = p.parse_args()
 
     if a.video and not os.path.isfile(a.video):
         p.error(f"video bulunamadı: {a.video}")
+    if a.animasyon:
+        ayarlari_yaz(video=None)
     if a.kur:
         return kur(a.video, a.fps)
     if a.kaldir:
@@ -519,9 +647,16 @@ def main():
 
     with open(PID_DOSYASI, "w") as f:
         f.write(str(os.getpid()))
-    pencere = Masaustu(a.video, a.fps)
-    GLib.unix_signal_add(GLib.PRIORITY_DEFAULT, signal.SIGTERM, lambda: pencere.destroy() or False)
-    GLib.unix_signal_add(GLib.PRIORITY_DEFAULT, signal.SIGINT, lambda: pencere.destroy() or False)
+    video = a.video or ayarlari_oku().get("video")
+    pencere = Masaustu(video, a.fps)
+    try:
+        gi.require_version("GLibUnix", "2.0")
+        from gi.repository import GLibUnix
+        sinyal_ekle = GLibUnix.signal_add
+    except (ValueError, ImportError):
+        sinyal_ekle = GLib.unix_signal_add
+    for sinyal in (signal.SIGTERM, signal.SIGINT):
+        sinyal_ekle(GLib.PRIORITY_DEFAULT, sinyal, lambda: pencere.destroy() or False)
     pencere.show_all()
     try:
         Gtk.main()
