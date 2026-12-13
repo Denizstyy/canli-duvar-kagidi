@@ -63,6 +63,13 @@
   .simge img { width: 50px; height: 50px; display: block; margin: 0 auto 4px; }
 
   section { padding: 90px 0 0; }
+  .medya { display: grid; gap: 22px; }
+  .medya figure { margin: 0; border-radius: 16px; overflow: hidden; border: 1px solid var(--line);
+    background: #000; box-shadow: 0 24px 60px rgba(0,0,0,.5); }
+  .medya video, .medya img { display: block; width: 100%; height: auto; }
+  .medya figcaption { padding: 12px 16px; font-size: 14px; color: var(--muted); background: rgba(10,8,25,.9);
+    display: flex; justify-content: space-between; gap: 12px; flex-wrap: wrap; }
+  .medya figcaption a { color: var(--text); }
   h2 { font-size: clamp(28px, 4vw, 40px); margin: 0 0 12px; letter-spacing: -0.01em; }
   .bolum-alt { color: var(--muted); margin: 0 0 36px; max-width: 620px; }
   .izgara { display: grid; grid-template-columns: repeat(auto-fit, minmax(240px, 1fr)); gap: 18px; }
@@ -105,6 +112,7 @@
   <nav>
     <a class="marka" href="#"><img src="simge.svg" alt="">Canlı Duvar Kağıdı</a>
     <div class="bag">
+      <a href="#demo">Demo</a>
       <a href="#ozellikler">Özellikler</a>
       <a href="#kurulum">Kurulum</a>
       <a href="#kullanim">Kullanım</a>
@@ -133,6 +141,23 @@
       </div>
     </div>
   </header>
+
+  <section id="demo">
+    <h2>Demo</h2>
+    <p class="bolum-alt">Programın kendi çizdiği görüntüler. Bulutlar yavaşça akar, parçacıklar yükselir, fareyle üzerine gelince simge vurgulanır.</p>
+    <div class="medya">
+      <figure>
+        <video src="demo.mp4" poster="ekran-goruntusu.jpg" autoplay muted loop playsinline controls preload="metadata"
+          aria-label="Canlı Duvar Kağıdı demo videosu"></video>
+        <figcaption><span>Demo video · 12 saniye</span><a href="demo.mp4" download>Videoyu indir</a></figcaption>
+      </figure>
+      <figure>
+        <a href="ekran-goruntusu.jpg"><img src="ekran-goruntusu.jpg" loading="lazy" width="1920" height="1080"
+          alt="Canlı Duvar Kağıdı açıkken masaüstü: renkli bulutlu arka plan ve solda masaüstü simgeleri"></a>
+        <figcaption><span>Ekran görüntüsü · 1920×1080</span><a href="ekran-goruntusu.jpg">Tam boyut</a></figcaption>
+      </figure>
+    </div>
+  </section>
 
   <section id="ozellikler">
     <h2>Neler yapıyor?</h2>

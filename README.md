@@ -4,6 +4,10 @@
 
 <p align="center">GNOME masaüstü için hareketli duvar kağıdı. Masaüstündeki uygulamaların da üstünde görünür.</p>
 
+![Ekran görüntüsü](site/ekran-goruntusu.jpg)
+
+🎬 **Demo video:** [canli-duvar-kagidi.vercel.app/#demo](https://canli-duvar-kagidi.vercel.app/#demo) · [demo.mp4](site/demo.mp4)
+
 ## Özellikler
 
 - **Hareketli arka plan:** Kendi animasyonunu çizer (akan renkli bulutlar ve parçacıklar) ya da verdiğin videoyu sessiz ve döngüde oynatır.
@@ -60,6 +64,14 @@ Ubuntu'nun kendi masaüstü simgeleri eklentisi (Desktop Icons NG) de açıksa s
 ```bash
 gnome-extensions disable ding@rastersoft.com
 ```
+
+## Ekran görüntüsü ve demoyu yeniden üretmek
+
+```bash
+python3 araclar/demo_kaydet.py
+```
+
+Programı görünmez bir pencerede örnek simgelerle çizdirir ve `site/` içine `ekran-goruntusu.jpg` ile `demo.mp4` dosyalarını yazar. Kendi masaüstün kayda girmez.
 
 ## Lisans
 

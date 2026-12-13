@@ -253,13 +253,18 @@ CSS = b"""
 #  Ana pencere
 # --------------------------------------------------------------------------- #
 class Masaustu(Gtk.Window):
-    def __init__(self, video, fps):
+    def __init__(self, video, fps, dizin=None, zamanlayici=True):
         super().__init__(title="Canlı Duvar Kağıdı")
         ekran = Gdk.Screen.get_default()
         monitor = Gdk.Display.get_default().get_primary_monitor() or \
             Gdk.Display.get_default().get_monitor(0)
         geo = monitor.get_geometry()
         self.w, self.h = geo.width, geo.height
+        self.monitor = monitor
+        self._calisma_alani_guncelle()
+        # Dock veya üst çubuk yer değiştirince simgeleri yeniden diz
+        monitor.connect("notify::workarea", lambda *_: (self._calisma_alani_guncelle(),
+                                                        self._yenile_planla()))
 
         self.set_type_hint(Gdk.WindowTypeHint.DESKTOP)
         self.set_decorated(False)
@@ -288,16 +293,23 @@ class Masaustu(Gtk.Window):
         overlay.add_overlay(self.izgara)
         self.add(overlay)
 
-        self.dizin = masaustu_dizini()
+        self._yenile_id = None
+        self.dizin = dizin or masaustu_dizini()
         self.simgeleri_yukle()
         self.izleyici = Gio.File.new_for_path(self.dizin).monitor_directory(
             Gio.FileMonitorFlags.WATCH_MOVES, None)
         self.izleyici.connect("changed", lambda *_: self._yenile_planla())
-        self._yenile_id = None
 
         self.connect("destroy", self._kapat)
         self._son = GLib.get_monotonic_time()
-        GLib.timeout_add(max(1, int(1000 / fps)), self._tik)
+        if zamanlayici:
+            GLib.timeout_add(max(1, int(1000 / fps)), self._tik)
+
+    def _calisma_alani_guncelle(self):
+        """Dock ve üst çubuğun kapladığı yeri hesaba kat (simgeler altında kalmasın)."""
+        geo, ca = self.monitor.get_geometry(), self.monitor.get_workarea()
+        self.alan_x, self.alan_y = ca.x - geo.x, ca.y - geo.y
+        self.alan_g, self.alan_y_boy = ca.width, ca.height
 
     # -- simgeler --
     def _yenile_planla(self):
@@ -317,14 +329,15 @@ class Masaustu(Gtk.Window):
             ogeler = sorted(os.listdir(self.dizin), key=str.casefold)
         except OSError:
             ogeler = []
-        satir_sayisi = max(1, (self.h - 2 * KENAR - 40) // HUCRE_Y)
+        satir_sayisi = max(1, (self.alan_y_boy - 2 * KENAR) // HUCRE_Y)
         i = 0
         for ad in ogeler:
             if ad.startswith("."):
                 continue
             yol = os.path.join(self.dizin, ad)
             sutun, satir = divmod(i, satir_sayisi)
-            self.izgara.put(Simge(yol), KENAR + sutun * HUCRE_G, KENAR + 36 + satir * HUCRE_Y)
+            self.izgara.put(Simge(yol), self.alan_x + KENAR + sutun * HUCRE_G,
+                            self.alan_y + KENAR + satir * HUCRE_Y)
             i += 1
         self.izgara.show_all()
 
