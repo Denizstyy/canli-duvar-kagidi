@@ -1,0 +1,245 @@
+<!DOCTYPE html>
+<html lang="tr">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Canlı Duvar Kağıdı — GNOME için hareketli masaüstü</title>
+<meta name="description" content="GNOME masaüstü için hareketli duvar kağıdı. Animasyon ya da video oynatır, masaüstündeki uygulamaları da gösterir. Tek komutla kurulur.">
+<link rel="icon" href="simge.svg" type="image/svg+xml">
+<meta property="og:title" content="Canlı Duvar Kağıdı">
+<meta property="og:description" content="GNOME için hareketli duvar kağıdı + masaüstü simgeleri.">
+<meta property="og:image" content="simge.png">
+<style>
+  :root {
+    --bg: #07051a;
+    --panel: rgba(255,255,255,0.06);
+    --line: rgba(255,255,255,0.12);
+    --text: #f2f0ff;
+    --muted: #b4afd6;
+    --pink: #f25a8c;
+    --blue: #5a73f2;
+    --teal: #40d9bf;
+    --mono: ui-monospace, "JetBrains Mono", "Ubuntu Mono", Menlo, monospace;
+  }
+  * { box-sizing: border-box; }
+  html, body { margin: 0; background: var(--bg); color: var(--text);
+    font-family: "Ubuntu", "Inter", system-ui, -apple-system, sans-serif; line-height: 1.6; }
+  a { color: inherit; }
+  #arka { position: fixed; inset: 0; width: 100%; height: 100%; z-index: -1; }
+  .kap { max-width: 1080px; margin: 0 auto; padding: 0 24px; }
+
+  nav { display: flex; align-items: center; justify-content: space-between; padding: 22px 0; }
+  .marka { display: flex; align-items: center; gap: 10px; font-weight: 700; text-decoration: none; }
+  .marka img { width: 34px; height: 34px; }
+  nav .bag { display: flex; gap: 22px; font-size: 15px; }
+  nav .bag a { text-decoration: none; color: var(--muted); }
+  nav .bag a:hover { color: var(--text); }
+
+  header { padding: 70px 0 40px; text-align: center; }
+  h1 { font-size: clamp(40px, 7vw, 76px); line-height: 1.05; margin: 0 0 18px; letter-spacing: -0.02em; }
+  h1 span { background: linear-gradient(90deg, var(--pink), var(--blue) 55%, var(--teal));
+    -webkit-background-clip: text; background-clip: text; color: transparent; }
+  .alt { font-size: clamp(17px, 2.2vw, 21px); color: var(--muted); max-width: 640px; margin: 0 auto 34px; }
+  .dugmeler { display: flex; gap: 14px; justify-content: center; flex-wrap: wrap; }
+  .dugme { display: inline-flex; align-items: center; gap: 8px; padding: 13px 22px; border-radius: 12px;
+    font-weight: 600; text-decoration: none; border: 1px solid var(--line); background: var(--panel);
+    backdrop-filter: blur(10px); transition: transform .15s, background .15s; }
+  .dugme:hover { transform: translateY(-2px); background: rgba(255,255,255,0.12); }
+  .dugme.ana { background: linear-gradient(135deg, var(--pink), var(--blue)); border-color: transparent; }
+
+  /* masaüstü önizleme */
+  .onizleme { margin: 60px auto 0; max-width: 880px; border-radius: 18px; border: 1px solid var(--line);
+    overflow: hidden; box-shadow: 0 30px 80px rgba(0,0,0,0.55); background: #000; }
+  .ust-cubuk { height: 30px; background: #111019; display: flex; align-items: center; justify-content: space-between;
+    padding: 0 14px; font-size: 12px; color: #ddd; }
+  .ekran { position: relative; aspect-ratio: 16/9; }
+  .ekran canvas { position: absolute; inset: 0; width: 100%; height: 100%; }
+  .simgeler { position: absolute; top: 18px; left: 18px; display: grid; gap: 10px; }
+  .simge { width: 82px; text-align: center; font-size: 12px; font-weight: 600; padding: 6px 4px; border-radius: 10px;
+    text-shadow: 0 1px 3px rgba(0,0,0,.9); cursor: default; }
+  .simge:hover { background: rgba(255,255,255,0.18); }
+  .simge .k { width: 46px; height: 46px; margin: 0 auto 4px; border-radius: 12px; display: grid; place-items: center;
+    font-size: 24px; box-shadow: 0 4px 14px rgba(0,0,0,.35); }
+  .simge img { width: 50px; height: 50px; display: block; margin: 0 auto 4px; }
+
+  section { padding: 90px 0 0; }
+  h2 { font-size: clamp(28px, 4vw, 40px); margin: 0 0 12px; letter-spacing: -0.01em; }
+  .bolum-alt { color: var(--muted); margin: 0 0 36px; max-width: 620px; }
+  .izgara { display: grid; grid-template-columns: repeat(auto-fit, minmax(240px, 1fr)); gap: 18px; }
+  .kart { background: var(--panel); border: 1px solid var(--line); border-radius: 16px; padding: 24px;
+    backdrop-filter: blur(12px); }
+  .kart .ik { font-size: 28px; margin-bottom: 8px; }
+  .kart h3 { margin: 0 0 6px; font-size: 18px; }
+  .kart p { margin: 0; color: var(--muted); font-size: 15px; }
+
+  .kod { position: relative; background: rgba(5,4,15,0.8); border: 1px solid var(--line); border-radius: 14px;
+    padding: 18px 56px 18px 20px; font-family: var(--mono); font-size: 14px; overflow-x: auto; white-space: pre;
+    margin: 0 0 14px; }
+  .kod .p { color: var(--teal); user-select: none; }
+  .kopyala { position: absolute; top: 10px; right: 10px; border: 1px solid var(--line); background: var(--panel);
+    color: var(--text); border-radius: 8px; padding: 6px 10px; font-size: 12px; cursor: pointer; font-family: inherit; }
+  .kopyala:hover { background: rgba(255,255,255,0.14); }
+  .not { color: var(--muted); font-size: 14px; margin: 4px 0 26px; }
+
+  table { width: 100%; border-collapse: collapse; background: var(--panel); border: 1px solid var(--line);
+    border-radius: 14px; overflow: hidden; backdrop-filter: blur(12px); }
+  th, td { text-align: left; padding: 13px 18px; border-bottom: 1px solid var(--line); font-size: 15px; }
+  tr:last-child td { border-bottom: 0; }
+  th { color: var(--muted); font-weight: 600; font-size: 13px; text-transform: uppercase; letter-spacing: .05em; }
+  td code { font-family: var(--mono); color: #ffd1e1; font-size: 14px; }
+
+  .uyari { margin-top: 26px; padding: 18px 20px; border-radius: 14px; border: 1px solid rgba(255,200,90,.35);
+    background: rgba(255,200,90,.08); font-size: 15px; }
+  .uyari code { font-family: var(--mono); }
+
+  footer { padding: 90px 0 50px; text-align: center; color: var(--muted); font-size: 14px; }
+  @media (max-width: 640px) { nav .bag { display: none; } .simge { width: 64px; font-size: 10px; }
+    .simge .k, .simge img { width: 34px; height: 34px; font-size: 18px; } }
+  @media (prefers-reduced-motion: reduce) { .dugme { transition: none; } }
+</style>
+</head>
+<body>
+<canvas id="arka" aria-hidden="true"></canvas>
+
+<div class="kap">
+  <nav>
+    <a class="marka" href="#"><img src="simge.svg" alt="">Canlı Duvar Kağıdı</a>
+    <div class="bag">
+      <a href="#ozellikler">Özellikler</a>
+      <a href="#kurulum">Kurulum</a>
+      <a href="#kullanim">Kullanım</a>
+      <a href="https://github.com/Denizstyy/canli-duvar-kagidi">GitHub</a>
+    </div>
+  </nav>
+
+  <header>
+    <h1>Masaüstün artık<br><span>canlı.</span></h1>
+    <p class="alt">GNOME için hareketli duvar kağıdı. Kendi animasyonunu çizer ya da videonu oynatır, masaüstündeki uygulamaların da üstünde durur.</p>
+    <div class="dugmeler">
+      <a class="dugme ana" href="#kurulum">⬇ Hemen kur</a>
+      <a class="dugme" href="https://github.com/Denizstyy/canli-duvar-kagidi">★ GitHub'da gör</a>
+    </div>
+
+    <div class="onizleme" aria-label="Masaüstü önizlemesi">
+      <div class="ust-cubuk"><span>Etkinlikler</span><span id="saat">12:00</span><span>⏻</span></div>
+      <div class="ekran">
+        <canvas id="mini"></canvas>
+        <div class="simgeler">
+          <div class="simge"><div class="k" style="background:#e66000">🌐</div>Web Tarayıcı</div>
+          <div class="simge"><div class="k" style="background:#2a2f3a">⌨️</div>Terminal</div>
+          <div class="simge"><div class="k" style="background:#3584e4">📁</div>Belgeler</div>
+          <div class="simge"><img src="simge.svg" alt="">Canlı Duvar Kağıdı</div>
+        </div>
+      </div>
+    </div>
+  </header>
+
+  <section id="ozellikler">
+    <h2>Neler yapıyor?</h2>
+    <p class="bolum-alt">Hafif, tek dosyalık bir Python programı. Ek bir uygulama ya da eklenti istemez.</p>
+    <div class="izgara">
+      <div class="kart"><div class="ik">🌌</div><h3>Hareketli arka plan</h3><p>Yavaşça akan renkli bulutlar ve parçacıklar. Ya da kendi videon: sessiz, döngüde, ekran boyutunda.</p></div>
+      <div class="kart"><div class="ik">🗂️</div><h3>Masaüstü simgeleri</h3><p>Masaüstü klasöründeki uygulamalar ve dosyalar gerçek simgeleriyle görünür. Çift tıkla, açılsın.</p></div>
+      <div class="kart"><div class="ik">🪟</div><h3>Pencerelerin altında</h3><p>Masaüstü katmanına yerleşir, görev çubuğunda yer kaplamaz. Wayland ve X11'de çalışır.</p></div>
+      <div class="kart"><div class="ik">⏯️</div><h3>Tek tıkla aç/kapat</h3><p>Uygulama menüsüne ve masaüstüne simgeli bir kısayol ekler. Tıkla açılsın, tekrar tıkla kapansın.</p></div>
+      <div class="kart"><div class="ik">🚀</div><h3>Otomatik başlatma</h3><p>Oturum açtığında kendiliğinden başlar. İstemezsen tek komutla kaldırırsın.</p></div>
+      <div class="kart"><div class="ik">🔄</div><h3>Kendini yeniler</h3><p>Masaüstüne bir şey ekleyip sildiğinde simgeler anında güncellenir.</p></div>
+    </div>
+  </section>
+
+  <section id="kurulum">
+    <h2>Kurulum</h2>
+    <p class="bolum-alt">Ubuntu / GNOME'da terminale yapıştır. Gerekli paketleri kontrol eder, simgeyi, kısayolu ve otomatik başlatmayı kurar.</p>
+    <div class="kod"><span class="p">$ </span>curl -fsSL https://raw.githubusercontent.com/Denizstyy/canli-duvar-kagidi/main/kur.sh | bash<button class="kopyala">Kopyala</button></div>
+    <p class="not">Videoyla kurmak için sona <code>-s -- ~/Videolar/video.mp4</code> ekle.</p>
+    <div class="kod"><span class="p">$ </span>curl -fsSL https://raw.githubusercontent.com/Denizstyy/canli-duvar-kagidi/main/kur.sh | bash -s -- ~/Videolar/video.mp4<button class="kopyala">Kopyala</button></div>
+    <p class="not">Ya da elle:</p>
+    <div class="kod"><span class="p">$ </span>git clone https://github.com/Denizstyy/canli-duvar-kagidi.git
+<span class="p">$ </span>cd canli-duvar-kagidi && python3 canli_duvar_kagidi.py --kur<button class="kopyala">Kopyala</button></div>
+  </section>
+
+  <section id="kullanim">
+    <h2>Komutlar</h2>
+    <p class="bolum-alt">Kurulumdan sonra program <code>~/.local/share/canli-duvar-kagidi</code> içinde durur.</p>
+    <table>
+      <tr><th>Komut</th><th>Ne yapar</th></tr>
+      <tr><td><code>canli_duvar_kagidi.py</code></td><td>Animasyonlu arka planı başlatır</td></tr>
+      <tr><td><code>canli_duvar_kagidi.py video.mp4</code></td><td>Videoyu arka plan yapar</td></tr>
+      <tr><td><code>--fps 24</code></td><td>Kare hızını ayarlar (varsayılan 30)</td></tr>
+      <tr><td><code>--ac-kapa</code></td><td>Çalışıyorsa kapatır, değilse açar</td></tr>
+      <tr><td><code>--kapat</code></td><td>Çalışan duvar kağıdını kapatır</td></tr>
+      <tr><td><code>--kur [video]</code></td><td>Simge, kısayol ve otomatik başlatmayı kurar</td></tr>
+      <tr><td><code>--kaldir</code></td><td>Otomatik başlatmayı kaldırır</td></tr>
+    </table>
+    <div class="uyari">⚠️ Ubuntu'nun kendi masaüstü simgeleri eklentisi de açıksa simgeler iki kat görünebilir. Kapatmak için:
+      <code>gnome-extensions disable ding@rastersoft.com</code></div>
+  </section>
+
+  <footer>
+    MIT lisanslı · <a href="https://github.com/Denizstyy/canli-duvar-kagidi">GitHub'da kaynak kodu</a>
+  </footer>
+</div>
+
+<script>
+// Programdaki animasyonun aynısı: akan renkli bulutlar + yükselen parçacıklar
+function animasyon(canvas, parcacikSayisi, olcek) {
+  const ctx = canvas.getContext("2d");
+  const renkler = [[242,90,140],[90,115,242],[64,217,191],[191,102,242],[250,166,77]];
+  const bulutlar = renkler.map(r => ({ r, fx: .05 + Math.random()*.07, fy: .05 + Math.random()*.07,
+    px: Math.random()*6.28, py: Math.random()*6.28, boy: .35 + Math.random()*.25 }));
+  const parcaciklar = Array.from({length: parcacikSayisi}, () =>
+    [Math.random(), Math.random(), .6 + Math.random()*1.8, .004 + Math.random()*.016]);
+  let t = 0, son = performance.now();
+  const hareketsiz = matchMedia("(prefers-reduced-motion: reduce)").matches;
+
+  function boyutla() {
+    const d = Math.min(devicePixelRatio || 1, 2);
+    canvas.width = canvas.clientWidth * d; canvas.height = canvas.clientHeight * d;
+  }
+  addEventListener("resize", boyutla); boyutla();
+
+  function kare(simdi) {
+    const dt = Math.min((simdi - son) / 1000, 0.1); son = simdi; t += dt;
+    const w = canvas.width, h = canvas.height;
+    ctx.globalCompositeOperation = "source-over";
+    ctx.fillStyle = "#0a0817"; ctx.fillRect(0, 0, w, h);
+    ctx.globalCompositeOperation = "lighter";
+    for (const b of bulutlar) {
+      const x = w * (.5 + .42 * Math.sin(t * b.fx * 6.28 + b.px));
+      const y = h * (.5 + .42 * Math.cos(t * b.fy * 6.28 + b.py));
+      const r = Math.max(w, h) * b.boy;
+      const g = ctx.createRadialGradient(x, y, 0, x, y, r);
+      g.addColorStop(0, `rgba(${b.r},0.38)`); g.addColorStop(1, `rgba(${b.r},0)`);
+      ctx.fillStyle = g; ctx.fillRect(0, 0, w, h);
+    }
+    ctx.globalCompositeOperation = "source-over";
+    for (const p of parcaciklar) {
+      p[1] -= p[3] * dt; p[0] += Math.sin(t * .5 + p[2] * 3) * .0006;
+      if (p[1] < -.02) { p[0] = Math.random(); p[1] = 1.02; }
+      ctx.fillStyle = `rgba(255,255,255,${.35 + .35 * Math.sin(t * 2 + p[2] * 10)})`;
+      ctx.beginPath(); ctx.arc(p[0] * w, p[1] * h, p[2] * olcek, 0, 6.2832); ctx.fill();
+    }
+    if (!hareketsiz) requestAnimationFrame(kare);
+  }
+  requestAnimationFrame(kare);
+}
+animasyon(document.getElementById("arka"), 110, 1.2);
+animasyon(document.getElementById("mini"), 60, 1);
+
+function saat() {
+  document.getElementById("saat").textContent =
+    new Date().toLocaleString("tr-TR", { weekday: "short", hour: "2-digit", minute: "2-digit" });
+}
+saat(); setInterval(saat, 30000);
+
+document.querySelectorAll(".kopyala").forEach(btn => btn.addEventListener("click", () => {
+  const metin = [...btn.parentElement.childNodes]
+    .filter(n => n !== btn && !(n.classList && n.classList.contains("p")))
+    .map(n => n.textContent).join("").trim();
+  navigator.clipboard.writeText(metin).then(() => {
+    btn.textContent = "Kopyalandı ✓"; setTimeout(() => btn.textContent = "Kopyala", 1600);
+  });
+}));
+</script>
+</body>
+</html>

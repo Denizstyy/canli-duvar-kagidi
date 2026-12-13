@@ -1,0 +1,521 @@
+#!/usr/bin/env python3
+"""
+Canlı Duvar Kağıdı — GNOME (Wayland/X11) için hareketli masaüstü arka planı.
+
+* Video verilirse videoyu döngüde oynatır, verilmezse kendi animasyonunu çizer.
+* Masaüstü klasöründeki (~/Masaüstü) uygulama ve dosyaları simge olarak gösterir;
+  çift tıklayınca açar. Klasör değişince simgeler kendiliğinden yenilenir.
+
+Kullanım:
+    python3 canli_duvar_kagidi.py                 # animasyonlu arka plan
+    python3 canli_duvar_kagidi.py video.mp4       # video arka plan
+    python3 canli_duvar_kagidi.py --fps 24 ...    # kare hızı (varsayılan 30)
+    python3 canli_duvar_kagidi.py --kur [video]   # oturum açılışında otomatik başlat
+    python3 canli_duvar_kagidi.py --kaldir        # otomatik başlatmayı kaldır
+"""
+import os
+import sys
+
+# Wayland'da sıradan uygulamalar kendini "masaüstü katmanına" koyamaz;
+# XWayland üzerinden açılıp DESKTOP pencere tipiyle en alta yerleşiyoruz.
+os.environ["GDK_BACKEND"] = "x11"
+
+import math
+import random
+import shutil
+import signal
+import subprocess
+import argparse
+
+import gi
+gi.require_version("Gtk", "3.0")
+gi.require_version("Gdk", "3.0")
+gi.require_version("Gst", "1.0")
+from gi.repository import Gtk, Gdk, GLib, Gio, Gst, GdkPixbuf, Pango  # noqa: E402
+import cairo  # noqa: E402
+try:
+    gi.require_version("GioUnix", "2.0")
+    from gi.repository import GioUnix  # noqa: E402
+    DesktopAppInfo = GioUnix.DesktopAppInfo
+except (ValueError, ImportError):
+    DesktopAppInfo = Gio.DesktopAppInfo
+
+UYGULAMA_ADI = "canli-duvar-kagidi"
+KURULUM_DIZINI = os.path.expanduser(f"~/.local/share/{UYGULAMA_ADI}")
+AUTOSTART = os.path.expanduser(f"~/.config/autostart/{UYGULAMA_ADI}.desktop")
+
+SIMGE_BOYUTU = 64
+HUCRE_G, HUCRE_Y = 110, 112
+KENAR = 16
+
+
+def masaustu_dizini():
+    yol = GLib.get_user_special_dir(GLib.UserDirectory.DIRECTORY_DESKTOP)
+    if yol and os.path.isdir(yol):
+        return yol
+    for aday in ("~/Masaüstü", "~/Desktop"):
+        aday = os.path.expanduser(aday)
+        if os.path.isdir(aday):
+            return aday
+    return os.path.expanduser("~")
+
+
+# --------------------------------------------------------------------------- #
+#  Arka plan kaynakları
+# --------------------------------------------------------------------------- #
+class AnimasyonArkaPlan:
+    """Video yoksa çizilen, yavaşça akan renkli bulutlar + parçacıklar."""
+
+    RENKLER = [(0.95, 0.35, 0.55), (0.35, 0.45, 0.95), (0.25, 0.85, 0.75),
+               (0.75, 0.40, 0.95), (0.98, 0.65, 0.30)]
+
+    def __init__(self):
+        self.t = 0.0
+        self.bulutlar = [dict(renk=r, fx=random.uniform(.05, .12), fy=random.uniform(.05, .12),
+                              px=random.uniform(0, 6.28), py=random.uniform(0, 6.28),
+                              r=random.uniform(.35, .6)) for r in self.RENKLER]
+        self.parcaciklar = [[random.random(), random.random(), random.uniform(.6, 2.4),
+                             random.uniform(.004, .02)] for _ in range(90)]
+
+    def ilerle(self, dt):
+        self.t += dt
+        for p in self.parcaciklar:
+            p[1] -= p[3] * dt
+            p[0] += math.sin(self.t * .5 + p[2] * 3) * .0006
+            if p[1] < -0.02:
+                p[0], p[1] = random.random(), 1.02
+
+    def ciz(self, cr, w, h):
+        cr.set_source_rgb(0.04, 0.03, 0.09)
+        cr.paint()
+        cr.set_operator(cairo.OPERATOR_ADD)
+        for b in self.bulutlar:
+            x = w * (0.5 + 0.42 * math.sin(self.t * b["fx"] * 6.28 + b["px"]))
+            y = h * (0.5 + 0.42 * math.cos(self.t * b["fy"] * 6.28 + b["py"]))
+            r = max(w, h) * b["r"]
+            g = cairo.RadialGradient(x, y, 0, x, y, r)
+            cr_, cg, cb = b["renk"]
+            g.add_color_stop_rgba(0, cr_, cg, cb, 0.38)
+            g.add_color_stop_rgba(1, cr_, cg, cb, 0.0)
+            cr.set_source(g)
+            cr.paint()
+        for x, y, s, _ in self.parcaciklar:
+            parlak = 0.35 + 0.35 * math.sin(self.t * 2 + s * 10)
+            cr.set_source_rgba(1, 1, 1, parlak)
+            cr.arc(x * w, y * h, s, 0, 6.2832)
+            cr.fill()
+        cr.set_operator(cairo.OPERATOR_OVER)
+
+
+class VideoArkaPlan:
+    """GStreamer ile videoyu ekran boyutunda, sessiz ve döngüde çözer."""
+
+    def __init__(self, yol, w, h, fps):
+        Gst.init(None)
+        uri = Gio.File.new_for_path(os.path.abspath(yol)).get_uri()
+        self.w, self.h = w, h
+        self.kare = None
+        self.pipeline = Gst.parse_launch(
+            f'uridecodebin uri="{uri}" name=d ! videoconvert ! videoscale add-borders=false ! '
+            f'videorate ! video/x-raw,format=BGRx,width={w},height={h},framerate={fps}/1 ! '
+            'appsink name=s emit-signals=true max-buffers=2 drop=true sync=true')
+        sink = self.pipeline.get_by_name("s")
+        sink.connect("new-sample", self._yeni_kare)
+        bus = self.pipeline.get_bus()
+        bus.add_signal_watch()
+        bus.connect("message::eos", lambda *_: self.pipeline.seek_simple(
+            Gst.Format.TIME, Gst.SeekFlags.FLUSH | Gst.SeekFlags.KEY_UNIT, 0))
+        bus.connect("message::error", self._hata)
+        self.pipeline.set_state(Gst.State.PLAYING)
+
+    def _hata(self, _bus, msg):
+        err, dbg = msg.parse_error()
+        print("Video hatası:", err.message, dbg or "", file=sys.stderr)
+
+    def _yeni_kare(self, sink):
+        sample = sink.emit("pull-sample")
+        buf = sample.get_buffer()
+        ok, info = buf.map(Gst.MapFlags.READ)
+        if ok:
+            self.kare = bytearray(info.data)
+            buf.unmap(info)
+        return Gst.FlowReturn.OK
+
+    def ilerle(self, dt):
+        pass
+
+    def ciz(self, cr, w, h):
+        if self.kare is None:
+            cr.set_source_rgb(0, 0, 0)
+            cr.paint()
+            return
+        stride = cairo.ImageSurface.format_stride_for_width(cairo.FORMAT_RGB24, self.w)
+        yuzey = cairo.ImageSurface.create_for_data(self.kare, cairo.FORMAT_RGB24,
+                                                   self.w, self.h, stride)
+        cr.set_source_surface(yuzey, 0, 0)
+        cr.paint()
+
+    def durdur(self):
+        self.pipeline.set_state(Gst.State.NULL)
+
+
+# --------------------------------------------------------------------------- #
+#  Masaüstü simgeleri
+# --------------------------------------------------------------------------- #
+class Simge(Gtk.EventBox):
+    def __init__(self, yol):
+        super().__init__()
+        self.yol = yol
+        self.appinfo = None
+        ad, gicon = os.path.basename(yol), None
+
+        if yol.endswith(".desktop"):
+            try:
+                self.appinfo = DesktopAppInfo.new_from_filename(yol)
+            except TypeError:
+                self.appinfo = None
+            if self.appinfo:
+                ad = self.appinfo.get_display_name() or ad
+                gicon = self.appinfo.get_icon()
+        if gicon is None:
+            try:
+                bilgi = Gio.File.new_for_path(yol).query_info(
+                    "standard::icon", Gio.FileQueryInfoFlags.NONE, None)
+                gicon = bilgi.get_icon()
+            except GLib.Error:
+                pass
+
+        kutu = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=4)
+        kutu.set_margin_top(6)
+        kutu.set_margin_bottom(6)
+        resim = Gtk.Image()
+        pix = self._pixbuf(gicon)
+        if pix:
+            resim.set_from_pixbuf(pix)
+        else:
+            resim.set_from_icon_name("text-x-generic", Gtk.IconSize.DIALOG)
+        etiket = Gtk.Label(label=ad)
+        etiket.set_line_wrap(True)
+        etiket.set_line_wrap_mode(Pango.WrapMode.WORD_CHAR)
+        etiket.set_lines(2)
+        etiket.set_ellipsize(Pango.EllipsizeMode.END)
+        etiket.set_justify(Gtk.Justification.CENTER)
+        etiket.set_max_width_chars(12)
+        kutu.pack_start(resim, False, False, 0)
+        kutu.pack_start(etiket, False, False, 0)
+        self.add(kutu)
+        self.set_size_request(HUCRE_G - 8, HUCRE_Y - 8)
+        self.set_tooltip_text(ad)
+        self.get_style_context().add_class("simge")
+        self.set_visible_window(True)
+
+        self.connect("button-press-event", self._tik)
+        self.connect("enter-notify-event", lambda *_: self.set_state_flags(Gtk.StateFlags.PRELIGHT, False))
+        self.connect("leave-notify-event", lambda *_: self.unset_state_flags(Gtk.StateFlags.PRELIGHT))
+
+    @staticmethod
+    def _pixbuf(gicon):
+        if gicon is None:
+            return None
+        try:
+            if isinstance(gicon, Gio.FileIcon):
+                return GdkPixbuf.Pixbuf.new_from_file_at_size(
+                    gicon.get_file().get_path(), SIMGE_BOYUTU, SIMGE_BOYUTU)
+            tema = Gtk.IconTheme.get_default()
+            ib = tema.lookup_by_gicon(gicon, SIMGE_BOYUTU, Gtk.IconLookupFlags.FORCE_SIZE)
+            return ib.load_icon() if ib else None
+        except GLib.Error:
+            return None
+
+    def _tik(self, _w, olay):
+        if olay.type == Gdk.EventType._2BUTTON_PRESS and olay.button == 1:
+            self.ac()
+        return True
+
+    def ac(self):
+        try:
+            if self.appinfo:
+                self.appinfo.launch([], None)
+            else:
+                Gio.AppInfo.launch_default_for_uri(Gio.File.new_for_path(self.yol).get_uri(), None)
+        except GLib.Error as e:
+            print("Açılamadı:", self.yol, e.message, file=sys.stderr)
+
+
+CSS = b"""
+.simge { background-color: transparent; border-radius: 10px; }
+.simge:hover { background-color: rgba(255,255,255,0.18); }
+.simge label { color: white; text-shadow: 0 1px 3px rgba(0,0,0,0.9); font-weight: 600; }
+"""
+
+
+# --------------------------------------------------------------------------- #
+#  Ana pencere
+# --------------------------------------------------------------------------- #
+class Masaustu(Gtk.Window):
+    def __init__(self, video, fps):
+        super().__init__(title="Canlı Duvar Kağıdı")
+        ekran = Gdk.Screen.get_default()
+        monitor = Gdk.Display.get_default().get_primary_monitor() or \
+            Gdk.Display.get_default().get_monitor(0)
+        geo = monitor.get_geometry()
+        self.w, self.h = geo.width, geo.height
+
+        self.set_type_hint(Gdk.WindowTypeHint.DESKTOP)
+        self.set_decorated(False)
+        self.set_skip_taskbar_hint(True)
+        self.set_skip_pager_hint(True)
+        self.set_keep_below(True)
+        self.stick()
+        self.set_default_size(self.w, self.h)
+        self.move(geo.x, geo.y)
+        self.set_app_paintable(True)
+
+        saglayici = Gtk.CssProvider()
+        saglayici.load_from_data(CSS)
+        Gtk.StyleContext.add_provider_for_screen(ekran, saglayici,
+                                                 Gtk.STYLE_PROVIDER_PRIORITY_APPLICATION)
+
+        self.arkaplan = VideoArkaPlan(video, self.w, self.h, fps) if video else AnimasyonArkaPlan()
+
+        overlay = Gtk.Overlay()
+        self.alan = Gtk.DrawingArea()
+        self.alan.connect("draw", self._ciz)
+        overlay.add(self.alan)
+        self.izgara = Gtk.Fixed()
+        self.izgara.set_halign(Gtk.Align.FILL)
+        self.izgara.set_valign(Gtk.Align.FILL)
+        overlay.add_overlay(self.izgara)
+        self.add(overlay)
+
+        self.dizin = masaustu_dizini()
+        self.simgeleri_yukle()
+        self.izleyici = Gio.File.new_for_path(self.dizin).monitor_directory(
+            Gio.FileMonitorFlags.WATCH_MOVES, None)
+        self.izleyici.connect("changed", lambda *_: self._yenile_planla())
+        self._yenile_id = None
+
+        self.connect("destroy", self._kapat)
+        self._son = GLib.get_monotonic_time()
+        GLib.timeout_add(max(1, int(1000 / fps)), self._tik)
+
+    # -- simgeler --
+    def _yenile_planla(self):
+        if self._yenile_id:
+            GLib.source_remove(self._yenile_id)
+        self._yenile_id = GLib.timeout_add(300, self._yenile)
+
+    def _yenile(self):
+        self._yenile_id = None
+        self.simgeleri_yukle()
+        return False
+
+    def simgeleri_yukle(self):
+        for c in self.izgara.get_children():
+            self.izgara.remove(c)
+        try:
+            ogeler = sorted(os.listdir(self.dizin), key=str.casefold)
+        except OSError:
+            ogeler = []
+        satir_sayisi = max(1, (self.h - 2 * KENAR - 40) // HUCRE_Y)
+        i = 0
+        for ad in ogeler:
+            if ad.startswith("."):
+                continue
+            yol = os.path.join(self.dizin, ad)
+            sutun, satir = divmod(i, satir_sayisi)
+            self.izgara.put(Simge(yol), KENAR + sutun * HUCRE_G, KENAR + 36 + satir * HUCRE_Y)
+            i += 1
+        self.izgara.show_all()
+
+    # -- çizim --
+    def _tik(self):
+        simdi = GLib.get_monotonic_time()
+        dt = (simdi - self._son) / 1e6
+        self._son = simdi
+        self.arkaplan.ilerle(dt)
+        self.alan.queue_draw()
+        return True
+
+    def _ciz(self, _w, cr):
+        self.arkaplan.ciz(cr, self.alan.get_allocated_width(), self.alan.get_allocated_height())
+        return False
+
+    def _kapat(self, *_):
+        if isinstance(self.arkaplan, VideoArkaPlan):
+            self.arkaplan.durdur()
+        Gtk.main_quit()
+
+
+# --------------------------------------------------------------------------- #
+#  Tek kopya / aç-kapat
+# --------------------------------------------------------------------------- #
+PID_DOSYASI = os.path.join(os.environ.get("XDG_RUNTIME_DIR", "/tmp"), f"{UYGULAMA_ADI}.pid")
+
+
+def calisan_pid():
+    try:
+        pid = int(open(PID_DOSYASI).read().strip())
+        with open(f"/proc/{pid}/cmdline", "rb") as f:
+            if b"canli_duvar_kagidi" in f.read():
+                return pid
+    except (OSError, ValueError):
+        pass
+    return None
+
+
+def durdur_calisani():
+    pid = calisan_pid()
+    if pid:
+        os.kill(pid, signal.SIGTERM)
+        return True
+    return False
+
+
+# --------------------------------------------------------------------------- #
+#  Kurulum: simge, uygulama menüsü, masaüstü kısayolu, otomatik başlatma
+# --------------------------------------------------------------------------- #
+SIMGE_SVG = """<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 256 256">
+  <defs>
+    <linearGradient id="bg" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0" stop-color="#1b1040"/><stop offset="1" stop-color="#070514"/>
+    </linearGradient>
+    <radialGradient id="a" cx="0.3" cy="0.35" r="0.55">
+      <stop offset="0" stop-color="#f25a8c" stop-opacity="0.95"/><stop offset="1" stop-color="#f25a8c" stop-opacity="0"/>
+    </radialGradient>
+    <radialGradient id="b" cx="0.72" cy="0.6" r="0.55">
+      <stop offset="0" stop-color="#5a73f2" stop-opacity="0.95"/><stop offset="1" stop-color="#5a73f2" stop-opacity="0"/>
+    </radialGradient>
+    <radialGradient id="c" cx="0.5" cy="0.85" r="0.45">
+      <stop offset="0" stop-color="#40d9bf" stop-opacity="0.85"/><stop offset="1" stop-color="#40d9bf" stop-opacity="0"/>
+    </radialGradient>
+    <clipPath id="ekran"><rect x="28" y="40" width="200" height="132" rx="10"/></clipPath>
+  </defs>
+  <rect x="16" y="28" width="224" height="156" rx="20" fill="#2b2b3a"/>
+  <g clip-path="url(#ekran)">
+    <rect x="28" y="40" width="200" height="132" fill="url(#bg)"/>
+    <rect x="28" y="40" width="200" height="132" fill="url(#a)"/>
+    <rect x="28" y="40" width="200" height="132" fill="url(#b)"/>
+    <rect x="28" y="40" width="200" height="132" fill="url(#c)"/>
+    <g fill="#fff">
+      <circle cx="70" cy="70" r="2.5" opacity="0.9"/><circle cx="150" cy="58" r="2" opacity="0.7"/>
+      <circle cx="196" cy="96" r="3" opacity="0.8"/><circle cx="110" cy="140" r="2" opacity="0.6"/>
+      <circle cx="176" cy="150" r="2.5" opacity="0.9"/><circle cx="56" cy="128" r="1.8" opacity="0.7"/>
+    </g>
+    <g fill="#fff" opacity="0.85">
+      <rect x="40" y="52" width="20" height="16" rx="4"/><rect x="40" y="76" width="20" height="16" rx="4"/>
+      <rect x="40" y="100" width="20" height="16" rx="4"/>
+    </g>
+    <path d="M118 88 L118 124 L148 106 Z" fill="#fff" opacity="0.95"/>
+  </g>
+  <rect x="108" y="184" width="40" height="26" fill="#2b2b3a"/>
+  <rect x="76" y="206" width="104" height="14" rx="7" fill="#3a3a4d"/>
+</svg>
+"""
+
+
+def _yaz(yol, icerik, calistirilabilir=False):
+    os.makedirs(os.path.dirname(yol), exist_ok=True)
+    with open(yol, "w") as f:
+        f.write(icerik)
+    if calistirilabilir:
+        os.chmod(yol, 0o755)
+
+
+def kur(video, fps):
+    os.makedirs(KURULUM_DIZINI, exist_ok=True)
+    hedef = os.path.join(KURULUM_DIZINI, "canli_duvar_kagidi.py")
+    if os.path.abspath(__file__) != hedef:
+        shutil.copy2(os.path.abspath(__file__), hedef)
+    arg = f"--fps {fps}"
+    if video:
+        vhedef = os.path.join(KURULUM_DIZINI, "arkaplan" + os.path.splitext(video)[1])
+        if os.path.abspath(video) != vhedef:
+            shutil.copy2(video, vhedef)
+        arg += f' "{vhedef}"'
+
+    # Simge (svg + 256px png), diğer özel kısayollarla aynı yerde
+    simgeler = os.path.expanduser("~/.local/share/icons/hicolor")
+    svg = os.path.join(simgeler, "scalable/apps", f"{UYGULAMA_ADI}.svg")
+    _yaz(svg, SIMGE_SVG)
+    png = os.path.join(simgeler, "256x256/apps", f"{UYGULAMA_ADI}.png")
+    os.makedirs(os.path.dirname(png), exist_ok=True)
+    GdkPixbuf.Pixbuf.new_from_file_at_size(svg, 256, 256).savev(png, "png", [], [])
+    subprocess.run(["gtk-update-icon-cache", "-f", "-t", simgeler],
+                   stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, check=False)
+
+    ortak = ("[Desktop Entry]\nType=Application\nName=Canlı Duvar Kağıdı\n"
+             "GenericName=Hareketli masaüstü arka planı\n"
+             "Comment=Canlı duvar kağıdını açar / kapatır\n"
+             f"Icon={png}\nTerminal=false\nCategories=Utility;\n"
+             "Keywords=wallpaper;live;duvar;kağıdı;arka plan;\n"
+             "StartupWMClass=Canli_duvar_kagidi.py\n")
+    # Uygulama menüsü ve masaüstü kısayolu: tıklayınca aç / kapat
+    menu = ortak + f'Exec=python3 "{hedef}" --ac-kapa {arg}\n'
+    menu_yol = os.path.expanduser(f"~/.local/share/applications/{UYGULAMA_ADI}.desktop")
+    _yaz(menu_yol, menu, True)
+    masaustu_yol = os.path.join(masaustu_dizini(), f"{UYGULAMA_ADI}.desktop")
+    _yaz(masaustu_yol, menu, True)
+    subprocess.run(["gio", "set", masaustu_yol, "metadata::trusted", "true"], check=False)
+    subprocess.run(["update-desktop-database", os.path.dirname(menu_yol)],
+                   stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, check=False)
+
+    # Oturum açılışında başlat
+    _yaz(AUTOSTART, ortak + "NoDisplay=true\nX-GNOME-Autostart-enabled=true\n"
+         "X-GNOME-Autostart-Delay=3\n" + f'Exec=python3 "{hedef}" {arg}\n')
+
+    print("Program:", hedef)
+    print("Simge:", png)
+    print("Uygulama menüsü:", menu_yol)
+    print("Masaüstü kısayolu:", masaustu_yol)
+    print("Otomatik başlatma:", AUTOSTART)
+
+
+def kaldir():
+    if os.path.exists(AUTOSTART):
+        os.remove(AUTOSTART)
+        print("Otomatik başlatma kaldırıldı.")
+    else:
+        print("Otomatik başlatma zaten yok.")
+
+
+def main():
+    p = argparse.ArgumentParser(description="Canlı duvar kağıdı + masaüstü simgeleri")
+    p.add_argument("video", nargs="?", help="Arka planda oynatılacak video (isteğe bağlı)")
+    p.add_argument("--fps", type=int, default=30)
+    p.add_argument("--kur", action="store_true", help="Simge, kısayol ve otomatik başlatma kur")
+    p.add_argument("--kaldir", action="store_true", help="Otomatik başlatmayı kaldır")
+    p.add_argument("--ac-kapa", action="store_true", help="Çalışıyorsa kapat, değilse aç")
+    p.add_argument("--kapat", action="store_true", help="Çalışan duvar kağıdını kapat")
+    a = p.parse_args()
+
+    if a.video and not os.path.isfile(a.video):
+        p.error(f"video bulunamadı: {a.video}")
+    if a.kur:
+        return kur(a.video, a.fps)
+    if a.kaldir:
+        return kaldir()
+    if a.kapat or a.ac_kapa:
+        if durdur_calisani():
+            return
+        if a.kapat:
+            return
+    elif calisan_pid():
+        print("Zaten çalışıyor.")
+        return
+
+    with open(PID_DOSYASI, "w") as f:
+        f.write(str(os.getpid()))
+    pencere = Masaustu(a.video, a.fps)
+    GLib.unix_signal_add(GLib.PRIORITY_DEFAULT, signal.SIGTERM, lambda: pencere.destroy() or False)
+    GLib.unix_signal_add(GLib.PRIORITY_DEFAULT, signal.SIGINT, lambda: pencere.destroy() or False)
+    pencere.show_all()
+    try:
+        Gtk.main()
+    finally:
+        if calisan_pid() == os.getpid():
+            os.remove(PID_DOSYASI)
+
+
+if __name__ == "__main__":
+    main()

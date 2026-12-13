@@ -1,0 +1,66 @@
+<p align="center"><img src="site/simge.png" width="128" alt="Canlı Duvar Kağıdı simgesi"></p>
+
+<h1 align="center">Canlı Duvar Kağıdı</h1>
+
+<p align="center">GNOME masaüstü için hareketli duvar kağıdı. Masaüstündeki uygulamaların da üstünde görünür.</p>
+
+## Özellikler
+
+- **Hareketli arka plan:** Kendi animasyonunu çizer (akan renkli bulutlar ve parçacıklar) ya da verdiğin videoyu sessiz ve döngüde oynatır.
+- **Masaüstü simgeleri:** `~/Masaüstü` klasöründeki uygulamaları ve dosyaları gerçek simgeleriyle gösterir. Çift tıklayınca açar, klasör değişince kendini yeniler.
+- **Pencerelerin altında durur:** Masaüstü katmanına yerleşir, görev çubuğunda görünmez.
+- **Simgeli kısayol:** Uygulama menüsüne ve masaüstüne bir aç/kapat kısayolu ekler.
+- **Otomatik başlatma:** Oturum açılınca kendiliğinden başlar.
+
+## Kurulum
+
+```bash
+curl -fsSL https://raw.githubusercontent.com/Denizstyy/canli-duvar-kagidi/main/kur.sh | bash
+```
+
+Video ile kurmak için:
+
+```bash
+curl -fsSL https://raw.githubusercontent.com/Denizstyy/canli-duvar-kagidi/main/kur.sh | bash -s -- ~/Videolar/video.mp4
+```
+
+Elle kurmak için:
+
+```bash
+git clone https://github.com/Denizstyy/canli-duvar-kagidi.git
+cd canli-duvar-kagidi
+python3 canli_duvar_kagidi.py --kur
+```
+
+## Kullanım
+
+| Komut | Ne yapar |
+|---|---|
+| `python3 canli_duvar_kagidi.py` | Animasyonlu arka planı başlatır |
+| `python3 canli_duvar_kagidi.py video.mp4` | Videoyu arka plan yapar |
+| `--fps 24` | Kare hızını ayarlar (varsayılan 30) |
+| `--ac-kapa` | Çalışıyorsa kapatır, değilse açar |
+| `--kapat` | Çalışan duvar kağıdını kapatır |
+| `--kur [video]` | Simge, kısayol ve otomatik başlatmayı kurar |
+| `--kaldir` | Otomatik başlatmayı kaldırır |
+
+## Gereksinimler
+
+Ubuntu / GNOME (Wayland veya X11), Python 3, PyGObject, GTK 3, GStreamer.
+
+```bash
+sudo apt install python3-gi python3-gi-cairo gir1.2-gtk-3.0 gir1.2-gstreamer-1.0 \
+  gstreamer1.0-plugins-base gstreamer1.0-plugins-good gstreamer1.0-libav
+```
+
+## Bilinen durum
+
+Ubuntu'nun kendi masaüstü simgeleri eklentisi (Desktop Icons NG) de açıksa simgeler iki kat görünebilir. Simgeleri artık bu program gösterdiği için o eklentiyi kapatabilirsin:
+
+```bash
+gnome-extensions disable ding@rastersoft.com
+```
+
+## Lisans
+
+MIT
