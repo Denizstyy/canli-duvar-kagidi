@@ -142,7 +142,7 @@
   </nav>
 
   <header>
-    <a class="rozet" href="#yenilikler"><span class="rozet-surum">v1.2.0</span>Yenilikleri gör →</a>
+    <a class="rozet" href="#yenilikler"><span class="rozet-surum">v1.3.0</span>Yenilikleri gör →</a>
     <h1>Masaüstün artık<br><span>canlı.</span></h1>
     <p class="alt">GNOME için hareketli duvar kağıdı. Kendi animasyonunu çizer ya da videonu oynatır, masaüstündeki uygulamaların da üstünde durur.</p>
     <div class="dugmeler">
@@ -188,7 +188,7 @@
       <div class="kart"><div class="ik">🌌</div><h3>Hareketli arka plan</h3><p>Yavaşça akan renkli bulutlar ve parçacıklar. Ya da kendi videon: sessiz, döngüde, ekran boyutunda.</p></div>
       <div class="kart"><div class="ik">🎬</div><h3>Sağ tıkla video seç</h3><p>Boş masaüstüne sağ tıkla, istediğin videoyu seç. Oranı bozulmadan ekranı doldurur, seçimin hatırlanır.</p></div>
       <div class="kart"><div class="ik">🗂️</div><h3>Masaüstü simgeleri</h3><p>Masaüstü klasöründeki uygulamalar ve dosyalar gerçek simgeleriyle görünür. Çift tıkla, açılsın.</p></div>
-      <div class="kart"><div class="ik">🪟</div><h3>Pencerelerin altında</h3><p>Masaüstü katmanına yerleşir, görev çubuğunda yer kaplamaz. Wayland ve X11'de çalışır.</p></div>
+      <div class="kart"><div class="ik">🪟</div><h3>Pencerelerin altında</h3><p>Masaüstü katmanına yerleşir, görev çubuğunda yer kaplamaz. Ubuntu ve Fedora'da, Wayland ve X11'de çalışır.</p></div>
       <div class="kart"><div class="ik">⏯️</div><h3>Tek tıkla aç/kapat</h3><p>Uygulama menüsüne ve masaüstüne simgeli bir kısayol ekler. Tıkla açılsın, tekrar tıkla kapansın.</p></div>
       <div class="kart"><div class="ik">🚀</div><h3>Otomatik başlatma</h3><p>Oturum açtığında kendiliğinden başlar. İstemezsen tek komutla kaldırırsın.</p></div>
       <div class="kart"><div class="ik">📌</div><h3>Üst çubukta simge</h3><p>Sağ üstte, diğer uygulamaların yanında durur. Tıkla, menü açılsın: video seç, animasyona dön, kapat.</p></div>
@@ -199,7 +199,7 @@
 
   <section id="kurulum">
     <h2>Kurulum</h2>
-    <p class="bolum-alt">Ubuntu / GNOME'da terminale yapıştır. Gerekli paketleri kontrol eder, simgeyi, kısayolu ve otomatik başlatmayı kurar.</p>
+    <p class="bolum-alt">Ubuntu ya da Fedora'da terminale yapıştır. Dağıtımını tanır, gerekli paketleri <code>apt</code> ya da <code>dnf</code> ile kurar; simgeyi, kısayolu ve otomatik başlatmayı ayarlar.</p>
     <div class="kod"><span class="p">$ </span>curl -fsSL https://raw.githubusercontent.com/Denizstyy/canli-duvar-kagidi/main/kur.sh | bash<button class="kopyala">Kopyala</button></div>
     <p class="not">Videoyla kurmak için sona <code>-s -- ~/Videolar/video.mp4</code> ekle.</p>
     <div class="kod"><span class="p">$ </span>curl -fsSL https://raw.githubusercontent.com/Denizstyy/canli-duvar-kagidi/main/kur.sh | bash -s -- ~/Videolar/video.mp4<button class="kopyala">Kopyala</button></div>
@@ -225,6 +225,7 @@
       <tr><td><code>--surum</code></td><td>Kurulu sürümü gösterir</td></tr>
       <tr><td><em>Sağ tık / üst çubuk simgesi</em></td><td>Video seç, animasyona dön, masaüstü klasörünü aç, güncellemeleri denetle, kapat</td></tr>
     </table>
+    <div class="uyari">🎩 <strong>Fedora:</strong> WebM videolar hemen oynar. Her tür MP4 (H.264) için <a href="https://rpmfusion.org/Configuration" style="color:var(--text)">RPM Fusion</a>'ı açıp <code>sudo dnf install gstreamer1-plugin-libav libavcodec-freeworld</code> kur. Üst çubuk simgesi kurulumdan sonra oturumu bir kez kapatıp açınca görünür.</div>
     <div class="uyari">⚠️ Ubuntu'nun kendi masaüstü simgeleri eklentisi de açıksa simgeler iki kat görünebilir. Kapatmak için:
       <code>gnome-extensions disable ding@rastersoft.com</code></div>
   </section>
@@ -235,7 +236,16 @@
     <div class="surumler">
     <!-- YENILIKLER:BASLA -->
     <article class="surum son">
-      <header><a href="https://github.com/Denizstyy/canli-duvar-kagidi/releases/tag/v1.2.0"><b>v1.2.0</b></a><time>13 Aralık 2026</time><span class="yeni-etiket">En yeni</span></header>
+      <header><a href="https://github.com/Denizstyy/canli-duvar-kagidi/releases/tag/v1.3.0"><b>v1.3.0</b></a><time>19 Aralık 2026</time><span class="yeni-etiket">En yeni</span></header>
+      <ul>
+        <li><strong>Fedora desteği:</strong> Kurulum komutu artık Fedora'yı tanır ve paketleri <code>dnf</code> ile kurar. Üst çubuk simgesi için gereken GNOME eklentisini de kurup açar (oturumu bir kez kapatıp açmak yeterli).</li>
+        <li><strong>Eksik çözücü uyarısı:</strong> Bir video sistemde çözülemiyorsa (örneğin Fedora'da MP4/H.264) ekran boş kalmaz: animasyona dönülür ve hangi paketin kurulacağı bildirimle söylenir. Seçilen video unutulmaz.</li>
+        <li><strong>Üst çubuk uyarısı:</strong> Simgeyi gösterecek eklenti kapalıysa nasıl açılacağı bir kez söylenir.</li>
+        <li>4K videoyu küçültürken sistemde hangi kodlayıcı varsa o kullanılır (x264, OpenH264 ya da VP8); Fedora'da da çalışır.</li>
+      </ul>
+    </article>
+    <article class="surum">
+      <header><a href="https://github.com/Denizstyy/canli-duvar-kagidi/releases/tag/v1.2.0"><b>v1.2.0</b></a><time>13 Aralık 2026</time></header>
       <ul>
         <li><strong>Otomatik güncelleme:</strong> Program açılışta ve 6 saatte bir yeni sürüm olup olmadığına bakar. Varsa indirir, kendini yeniden başlatır ve yenilikleri bildirimle gösterir.</li>
         <li><strong>Güncellemeleri denetle:</strong> Menüden elle denetleme. <em>Otomatik güncelle</em> kutusuyla kapatılabilir.</li>

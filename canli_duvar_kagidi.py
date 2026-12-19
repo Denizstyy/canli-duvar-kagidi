@@ -15,7 +15,7 @@ Kullanım:
     python3 canli_duvar_kagidi.py --kaldir        # otomatik başlatmayı kaldır
     python3 canli_duvar_kagidi.py --guncelle      # yeni sürüm varsa indir
 """
-SURUM = "1.2.0"
+SURUM = "1.3.0"
 import os
 import sys
 
@@ -71,6 +71,43 @@ GUNCELLEME_URL = f"https://raw.githubusercontent.com/{DEPO}/main/canli_duvar_kag
 DEGISIKLIK_URL = f"https://raw.githubusercontent.com/{DEPO}/main/CHANGELOG.md"
 SURUMLER_SAYFASI = f"https://github.com/{DEPO}/releases"
 GUNCELLEME_ARALIGI = 6 * 60 * 60  # saniye
+
+
+# --------------------------------------------------------------------------- #
+#  Dağıtım (Ubuntu / Fedora) — eksik paketler için doğru komutu önermek
+# --------------------------------------------------------------------------- #
+def dagitim():
+    """'fedora', 'ubuntu' (Debian ailesi) ya da 'diger'."""
+    try:
+        bilgi = dict(s.rstrip().split("=", 1) for s in open("/etc/os-release") if "=" in s)
+    except OSError:
+        return "diger"
+    kimlik = " ".join(bilgi.get(k, "").strip('"') for k in ("ID", "ID_LIKE")).lower()
+    if "fedora" in kimlik or "rhel" in kimlik:
+        return "fedora"
+    if "debian" in kimlik or "ubuntu" in kimlik:
+        return "ubuntu"
+    return "diger"
+
+
+EKSIK_PAKET_KOMUTU = {
+    "tepsi": {
+        "fedora": "sudo dnf install libayatana-appindicator-gtk3 gnome-shell-extension-appindicator\n"
+                  "gnome-extensions enable appindicatorsupport@rgcjonas.gmail.com\n"
+                  "Sonra oturumu kapatıp yeniden açın.",
+        "ubuntu": "sudo apt install gir1.2-ayatanaappindicator3-0.1 gnome-shell-extension-appindicator",
+    },
+    "video": {
+        "fedora": "MP4 (H.264) için RPM Fusion deposunu açıp şunu kurun:\n"
+                  "sudo dnf install gstreamer1-plugin-libav libavcodec-freeworld\n"
+                  "WebM videolar ek paket olmadan oynar.",
+        "ubuntu": "sudo apt install gstreamer1.0-libav gstreamer1.0-plugins-good gstreamer1.0-plugins-ugly",
+    },
+}
+
+
+def eksik_paket_komutu(ne):
+    return EKSIK_PAKET_KOMUTU[ne].get(dagitim(), EKSIK_PAKET_KOMUTU[ne]["ubuntu"])
 
 
 # --------------------------------------------------------------------------- #
@@ -161,11 +198,29 @@ def video_boyutu(yol):
         boru.set_state(Gst.State.NULL)
 
 
+def kucultme_kodlayicisi():
+    """Sistemde bulunan ilk kodlayıcı: (gst-launch parçaları, uzantı).
+
+    x264enc Ubuntu'da plugins-ugly ile gelir; Fedora'da yoktur, orada OpenH264
+    (Fedora'nın Cisco deposu) ya da her yerde bulunan VP8 kullanılır."""
+    Gst.init(None)
+    if Gst.ElementFactory.find("x264enc"):
+        return (["x264enc", "speed-preset=fast", "bitrate=12000", "key-int-max=60", "!",
+                 "video/x-h264,profile=high", "!", "mp4mux"], "mp4")
+    # openh264enc düz akış verir; mp4mux için h264parse (plugins-bad) gerekir
+    if Gst.ElementFactory.find("openh264enc") and Gst.ElementFactory.find("h264parse"):
+        return (["openh264enc", "bitrate=12000000", "complexity=low", "!", "h264parse", "!",
+                 "mp4mux"], "mp4")
+    return (["vp8enc", "deadline=1", "cpu-used=8", "threads=4", "target-bitrate=10000000",
+             "keyframe-max-dist=60", "!", "webmmux"], "webm")
+
+
 def onbellek_yolu(yol, genislik):
     """Büyük videonun ekran boyutuna küçültülmüş kopyasının yolu (dosya adı kaynağa göre değişir)."""
     st = os.stat(yol)
     ad = os.path.splitext(os.path.basename(yol))[0]
-    return os.path.join(ONBELLEK_DIZINI, f"{ad}-{st.st_size}-{int(st.st_mtime)}-{genislik}.mp4")
+    uzanti = kucultme_kodlayicisi()[1]
+    return os.path.join(ONBELLEK_DIZINI, f"{ad}-{st.st_size}-{int(st.st_mtime)}-{genislik}.{uzanti}")
 
 
 def ayarlari_oku():
@@ -249,8 +304,9 @@ class AnimasyonArkaPlan:
 class VideoArkaPlan:
     """GStreamer ile videoyu ekran boyutunda, sessiz ve döngüde çözer."""
 
-    def __init__(self, yol, w, h, fps):
+    def __init__(self, yol, w, h, fps, hata_bildir=None):
         Gst.init(None)
+        self.hata_bildir = hata_bildir
         uri = Gio.File.new_for_path(os.path.abspath(yol)).get_uri()
         self.w, self.h = w, h
         self.kare = None
@@ -274,6 +330,12 @@ class VideoArkaPlan:
     def _hata(self, _bus, msg):
         err, dbg = msg.parse_error()
         print("Video hatası:", err.message, dbg or "", file=sys.stderr)
+        cozucu_yok = (err.matches(Gst.CoreError.quark(), Gst.CoreError.MISSING_PLUGIN) or
+                      err.matches(Gst.StreamError.quark(), Gst.StreamError.CODEC_NOT_FOUND) or
+                      err.matches(Gst.StreamError.quark(), Gst.StreamError.DECODE))
+        if self.hata_bildir and not getattr(self, "_bildirildi", False):
+            self._bildirildi = True
+            GLib.idle_add(self.hata_bildir, self.yol, err.message, cozucu_yok)
 
     def _yeni_kare(self, sink):
         sample = sink.emit("pull-sample")
@@ -496,8 +558,22 @@ class Masaustu(Gtk.Window):
     def _oynat(self, yol):
         if isinstance(self.arkaplan, VideoArkaPlan):
             self.arkaplan.durdur()
-        self.arkaplan = VideoArkaPlan(yol, self.w, self.h, self.fps) if yol \
+        self.arkaplan = VideoArkaPlan(yol, self.w, self.h, self.fps, self._video_hatasi) if yol \
             else AnimasyonArkaPlan()
+
+    def _video_hatasi(self, yol, mesaj, cozucu_yok):
+        """Video oynamazsa boş ekranda kalma: animasyona dön ve nedenini söyle.
+        Seçim kaydı silinmez; paket kurulunca bir sonraki açılışta video yine oynar."""
+        if not (isinstance(self.arkaplan, VideoArkaPlan) and self.arkaplan.yol == yol):
+            return False
+        self.arkaplan.durdur()
+        self.arkaplan = AnimasyonArkaPlan()
+        self._gosterge_guncelle()
+        if cozucu_yok:
+            bildir("Bu video için çözücü eksik", eksik_paket_komutu("video"))
+        else:
+            bildir("Video oynatılamadı", f"{os.path.basename(yol)}: {mesaj}")
+        return False
 
     def _kucult(self, kaynak, hedef):
         os.makedirs(ONBELLEK_DIZINI, exist_ok=True)
@@ -506,8 +582,7 @@ class Masaustu(Gtk.Window):
                  "filesrc", f"location={kaynak}", "!", "decodebin", "!", "queue", "!",
                  "videoconvert", "!", "videoscale", "!",
                  f"video/x-raw,width={self.w},pixel-aspect-ratio=1/1", "!",
-                 "x264enc", "speed-preset=fast", "bitrate=12000", "key-int-max=60", "!",
-                 "video/x-h264,profile=high", "!", "mp4mux", "!", f"filesink", f"location={gecici}"]
+                 *kucultme_kodlayicisi()[0], "!", "filesink", f"location={gecici}"]
         try:
             pid, *_ = GLib.spawn_async(komut, flags=GLib.SpawnFlags.SEARCH_PATH |
                                        GLib.SpawnFlags.DO_NOT_REAP_CHILD |
@@ -563,7 +638,7 @@ class Masaustu(Gtk.Window):
         menu.append(Gtk.SeparatorMenuItem())
         oge("📁  Masaüstü klasörünü aç", lambda: Gio.AppInfo.launch_default_for_uri(
             Gio.File.new_for_path(self.dizin).get_uri(), None))
-        oge("🖼️  Ubuntu arka plan ayarları", lambda: subprocess.Popen(
+        oge("🖼️  Sistem arka plan ayarları", lambda: subprocess.Popen(
             ["gnome-control-center", "background"], start_new_session=True))
         menu.append(Gtk.SeparatorMenuItem())
         oge("🔄  Güncellemeleri denetle", lambda: self.guncelle(sessiz=False), not self._guncelleniyor)
@@ -634,8 +709,7 @@ class Masaustu(Gtk.Window):
     # -- üst çubuk simgesi --
     def _gosterge_kur(self):
         if AppIndicator is None:
-            print("Üst çubuk simgesi için şu paketi kurun: gir1.2-ayatanaappindicator3-0.1",
-                  file=sys.stderr)
+            self._tepsi_uyarisi()
             return
         simge = os.path.join(ONBELLEK_DIZINI, "panel-simgesi.svg")
         _yaz(simge, PANEL_SIMGE_SVG)
@@ -645,6 +719,30 @@ class Masaustu(Gtk.Window):
         g.set_status(AppIndicator.IndicatorStatus.ACTIVE)
         self.gosterge = g
         self._gosterge_guncelle()
+
+        # Simgeyi üst çubuğa koyacak GNOME eklentisi açık mı? (Fedora'da varsayılan kapalı)
+        GLib.timeout_add_seconds(10, self._tepsi_denetle)
+
+    def _tepsi_denetle(self):
+        try:
+            bag = Gio.bus_get_sync(Gio.BusType.SESSION, None)
+            var = bag.call_sync("org.freedesktop.DBus", "/org/freedesktop/DBus",
+                                "org.freedesktop.DBus", "NameHasOwner",
+                                GLib.Variant("(s)", ("org.kde.StatusNotifierWatcher",)),
+                                None, 0, -1, None).unpack()[0]
+        except GLib.Error:
+            var = True
+        if not var:
+            self._tepsi_uyarisi()
+        return False
+
+    def _tepsi_uyarisi(self):
+        komut = eksik_paket_komutu("tepsi")
+        print("Üst çubuk simgesi görünmüyor. Gerekenler:\n" + komut, file=sys.stderr)
+        if not ayarlari_oku().get("tepsi_uyarisi_gosterildi"):
+            ayarlari_yaz(tepsi_uyarisi_gosterildi=True)  # bir kez söyle, her açılışta değil
+            bildir("Üst çubuk simgesi için eklenti gerekli",
+                   komut + "\nMenüye masaüstüne sağ tıklayarak da ulaşabilirsiniz.")
 
     def _gosterge_guncelle(self):
         if self.gosterge is not None:

@@ -20,7 +20,7 @@
 - **Sağ tık menüsü:** Boş masaüstüne sağ tıkla, *Arka plan videosu seç…* ile istediğin videoyu seç. Seçim hatırlanır, bir sonraki açılışta da o video oynar. *Animasyona dön* ile geri dönersin.
 - **Masaüstü simgeleri:** `~/Masaüstü` klasöründeki uygulamaları ve dosyaları gerçek simgeleriyle gösterir. Çift tıklayınca açar, klasör değişince kendini yeniler.
 - **Pencerelerin altında durur:** Masaüstü katmanına yerleşir, görev çubuğunda görünmez.
-- **Üst çubuk simgesi:** Sağ üstteki simgelerin yanında (Discord, ağ, ses…) kendi simgesi görünür. Tıklayınca aynı menü açılır: video seç, animasyona dön, kapat. (Ubuntu'da hazır gelir; başka GNOME'larda *AppIndicator* eklentisi gerekir.)
+- **Üst çubuk simgesi:** Sağ üstteki simgelerin yanında (Discord, ağ, ses…) kendi simgesi görünür. Tıklayınca aynı menü açılır: video seç, animasyona dön, kapat. (Ubuntu'da hazır gelir; Fedora'da kurulum komutu gereken eklentiyi kurup açar.)
 - **Simgeli kısayol:** Uygulama menüsüne ve masaüstüne bir aç/kapat kısayolu ekler.
 - **Otomatik başlatma:** Oturum açılınca kendiliğinden başlar.
 - **Otomatik güncelleme:** Açılışta ve 6 saatte bir yeni sürüm olup olmadığına bakar. Varsa indirir, kendini yeniden başlatır ve yenilikleri bildirimle gösterir. Menüdeki *Otomatik güncelle* kutusuyla kapatılabilir.
@@ -66,12 +66,27 @@ python3 canli_duvar_kagidi.py --kur
 
 ## Gereksinimler
 
-Ubuntu / GNOME (Wayland veya X11), Python 3, PyGObject, GTK 3, GStreamer.
+Ubuntu/Debian veya Fedora, GNOME (Wayland veya X11), Python 3, PyGObject, GTK 3, GStreamer.
+Kurulum komutu dağıtımı kendisi tanır; elle kurmak isterseniz:
+
+**Ubuntu / Debian**
 
 ```bash
 sudo apt install python3-gi python3-gi-cairo gir1.2-gtk-3.0 gir1.2-gstreamer-1.0 \
-  gstreamer1.0-plugins-base gstreamer1.0-plugins-good gstreamer1.0-libav
+  gstreamer1.0-plugins-base gstreamer1.0-plugins-good gstreamer1.0-plugins-ugly gstreamer1.0-libav \
+  gir1.2-ayatanaappindicator3-0.1 libnotify-bin
 ```
+
+**Fedora**
+
+```bash
+sudo dnf install python3-gobject gtk3 gstreamer1-plugins-base gstreamer1-plugins-good \
+  gstreamer1-plugin-openh264 libayatana-appindicator-gtk3 gnome-shell-extension-appindicator libnotify
+gnome-extensions enable appindicatorsupport@rgcjonas.gmail.com   # oturumu kapatıp açınca simge görünür
+```
+
+Fedora'da WebM videolar hemen oynar. Her tür MP4 (H.264) için [RPM Fusion](https://rpmfusion.org/Configuration)'ı açıp
+`sudo dnf install gstreamer1-plugin-libav libavcodec-freeworld` kurun. Çözücü eksikse program animasyona döner ve ne kurulacağını bildirir.
 
 ## Bilinen durum
 
